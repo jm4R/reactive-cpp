@@ -271,6 +271,11 @@ public:
         return request_value(std::move(value), true);
     }
 
+    bool set_current_value(const T& value)
+    {
+        return request_value(value, true);
+    }
+
     bool assign(value_provider_ptr<T> provider)
     {
         detach();
