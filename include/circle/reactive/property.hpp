@@ -331,12 +331,17 @@ public:
         return a.get() == b.get();
     }
 
-    friend constexpr bool operator==(const T& a, const property& b)
+    // Templates rather than const T& parameters: comparing with a value of
+    // another type (property<float> == 1000) would otherwise be ambiguous
+    // with the built-in operator reached through the conversion to const T&.
+    template <std::convertible_to<T> U>
+    friend constexpr bool operator==(const U& a, const property& b)
     {
         return a == b.get();
     }
 
-    friend constexpr bool operator==(const property& a, const T& b)
+    template <std::convertible_to<T> U>
+    friend constexpr bool operator==(const property& a, const U& b)
     {
         return a.get() == b;
     }

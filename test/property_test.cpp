@@ -232,6 +232,16 @@ TEST_CASE("property")
         REQUIRE_FALSE((pval < pval));
         REQUIRE_FALSE((pval != pval));
     }
+
+    SECTION("comparison with a value of a convertible type")
+    {
+        property<float> p = 1000.f;
+
+        REQUIRE(p == 1000);
+        REQUIRE((1000 == p));
+        REQUIRE((p != 999));
+        REQUIRE((999 != p));
+    }
 }
 
 struct test_provider final : value_provider<int>
