@@ -91,7 +91,15 @@ public:
     ptr& operator=(const ptr& other) = delete;
 
     ptr(ptr&& other) noexcept = default;
-    ptr& operator=(ptr&& other) noexcept = default;
+    ptr& operator=(ptr&& other) noexcept
+    {
+        if (this != &other)
+        {
+            reset();
+            data_ = std::move(other.data_);
+        }
+        return *this;
+    }
 
     template <typename Derived,
               std::enable_if_t<std::is_base_of_v<T, Derived>, int> = 0>
