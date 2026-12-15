@@ -126,6 +126,12 @@ public:
         return left.get() == right.get();
     }
 
+    friend constexpr bool operator==(const Derived& left,
+                                     const property<T>& right)
+    {
+        return left.get() == right.get();
+    }
+
     template <std::convertible_to<T> U>
     friend constexpr bool operator==(const Derived& left, const U& right)
     {
