@@ -293,6 +293,8 @@ public:
         return false;
     }
 
+    bool has_provider() const noexcept { return !!provider_; }
+
     bool detach()
     {
         if (provider_)
