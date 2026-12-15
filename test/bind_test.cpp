@@ -242,3 +242,17 @@ TEST_CASE("binding", "[binding]")
         REQUIRE(called == 6);
     }
 }
+
+TEST_CASE("make_binding owns captures and passes values to generic lambdas")
+{
+    property<std::string> name{"hi"};
+    auto offset = std::make_unique<int>(3);
+    property<int> result = make_binding(
+        [offset = std::move(offset)](const auto& text) {
+            return static_cast<int>(text.size()) + *offset;
+        },
+        name);
+    REQUIRE(result == 5);
+    name = "world";
+    REQUIRE(result == 8);
+}
