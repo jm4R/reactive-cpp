@@ -12,9 +12,6 @@ namespace circle {
 namespace detail {
 
 template <typename T>
-struct deref_impl;
-
-template <typename T>
 struct deref_impl<::circle::property<T>>
 {
     using property_type = ::circle::property<T>;
@@ -23,6 +20,26 @@ struct deref_impl<::circle::property<T>>
     deref_impl(const property_type& v) : ptr_{v} {}
     property_ref<value_type> ptr_;
     operator const value_type&() { return *ptr_; }
+};
+
+template <typename T>
+struct deref_impl<property_view<T>> : private deref_impl<property<T>>
+{
+    using deref_impl<property<T>>::operator const T&;
+
+    explicit deref_impl(const property_view<T>& view)
+        : deref_impl<property<T>>{view.source_}
+    {
+    }
+};
+
+template <typename T, typename Owner>
+struct deref_impl<read_only_property<T, Owner>> : deref_impl<property_view<T>>
+{
+    explicit deref_impl(const read_only_property<T, Owner>& source)
+        : deref_impl<property_view<T>>{static_cast<property_view<T>>(source)}
+    {
+    }
 };
 
 template <typename T>

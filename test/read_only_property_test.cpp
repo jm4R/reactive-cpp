@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
-#include <circle/reactive/read_only_property.hpp>
+#include <circle/reactive/bind.hpp>
+#include <circle/reactive/property.hpp>
 #include <memory>
 #include <optional>
 #include <string>
