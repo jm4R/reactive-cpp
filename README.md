@@ -11,98 +11,84 @@ Branch          | Appveyor | Codecov |
 
 ## Overview
 
-Modern C++ still lacks a simple way to express:
+`reactive-cpp` brings Qt/QML-style properties, bindings and signals to C++20.
+Use it to keep a view model, editor or game state in sync as values change.
 
-- reactive **properties** (`property<T>`)
-- automatic **bindings** between them (`c = a + b`)
-- lightweight **observation** of changes (connections)
-- value-based **reactive state**
-- automatic binding invalidation
+### Key features
 
-`reactive-cpp` provides exactly this with an API inspired by Qt/QML and functional reactive patterns — but with pure C++ code, without heavy abstractions or generators.
-
-#### Key features:
-
-- ⚡ **Instant propagation** of dependent values
-- 🧩 **Simple and declarative** usage
-- 📦 **Depandency-free**, STL only
-- 📐 **Perfect for MVVM** (ViewModel properties)
-- 🚀 Suitable for game engines, editors, tools, and real-time apps
-- 💡 [Glitch-free](https://en.wikipedia.org/wiki/Reactive_programming#Glitches) updates
+- ⚡ **Synchronous propagation** with [glitch-free](https://en.wikipedia.org/wiki/Reactive_programming#Glitches) updates
+- 🧩 **Declarative bindings** with explicit dependencies
+- 🛡️ **Lifetime-safe bindings** that detach automatically when a dependency is destroyed
+- 🔒 **Read-only properties** that only the owning class can update
+- 🔔 **Signals and scoped connections** for automatic disconnection
+- 📦 **Transactions** to publish several property changes together
+- 🛠️ **Header-only C++20** using only the standard library
 
 ## Core Concepts
 
-#### property
+### Property
 
 ```cpp
-using namespace circle;
-property<std::string> p;
-p.value_changed().connect(
-    [](const std::string& num)
-    {
-        std::cout << "The text is " << num << std::endl;
-    }
-);
-p = "foo";
-p = "foo";
-p = "bar";
-```
+#include <circle/reactive/property.hpp>
+#include <iostream>
+#include <string>
 
-The example prints:
-
-> The text is foo\
-> The text is bar
-
-#### binding
-
-```cpp
-using namespace circle;
-
-property<int> a = 0;
-property<int> b = 0;
-
-property max = BIND(a, b, std::max(a, b)); // simple version
-
-a = 60;
-b = 75;
-std::cout << "max(" << *a  << ", " << *b << ") = " << *max << std::endl;
-
-a = 120;
-std::cout << "max(" << *a  << ", " << *b << ") = " << *max << std::endl;
-
-struct
+int main()
 {
-    property<int> val;
-} nested;
+    circle::property<std::string> text;
+    text.value_changed().connect([](const std::string& value) {
+        std::cout << "The text is " << value << '\n';
+    });
 
-property max = BIND(a, (nested.val, nested_val), std::max(a, nested_val)); // or name parameter explicitly
+    text = "foo";
+    text = "foo"; // Unchanged, so the callback doesn't run again.
+    text = "bar";
+}
 ```
 
 The example prints:
 
-> max(60, 75) = 75\
-> max(120, 75) = 120
+```text
+The text is foo
+The text is bar
+```
 
-
-#### signal
+### Binding
 
 ```cpp
-using namespace circle;
-signal<int> s;
-s.connect([](int num){ std::cout << "The num is " << num; });
-s.connect([](int num){ std::cout << ", and now the num is still " << num << std::endl; });
-s.emit(2);
-s.emit(-5);
+#include <circle/reactive/bind.hpp>
+#include <algorithm>
+#include <iostream>
+
+int main()
+{
+    circle::property<int> a = 60;
+    circle::property<int> b = 75;
+    circle::property maximum = BIND(a, b, std::max(a, b));
+
+    std::cout << *maximum << '\n'; // 75
+    a = 120;
+    std::cout << *maximum << '\n'; // 120
+}
 ```
 
-The example prints:
+### Signal
 
-> The num is 2, and now the num is still 2\
-> The num is -5, and now the num is still -5
+```cpp
+#include <circle/reactive/signal.hpp>
+#include <iostream>
+
+int main()
+{
+    circle::signal<int> scored;
+    scored.connect([](int points) { std::cout << "+" << points << '\n'; });
+    scored.emit(10); // +10
+}
+```
 
 ## Installation
 
-This is a cmake-based project. You can choose simple local integration:
+Add the library as a CMake subdirectory and link the interface target.
 
 ```cmake
 add_subdirectory(reactive-cpp)
@@ -116,52 +102,45 @@ CPMAddPackage("gh:jm4R/reactive-cpp#master")
 target_link_libraries(myapp PRIVATE circle::reactive)
 ```
 
+## Documentation
+
+See the [user guide](docs/user-guide.md) for practical examples, from
+[declaring bindings](docs/user-guide.md#bindings) to
+[managing lifetimes](docs/user-guide.md#lifetime-and-safety).
+
 ## CI build targets
+
 * GCC 10
 * Clang 12
-* MSVC 2019
 * MSVC 2022
 * Emscripten 3.1
 
 ## Comparison With Similar Libraries
 
-`reactive-cpp` was created because existing C++ reactive libraries solve different problems or introduce limitations that are undesirable in state-based reactive architectures such as MVVM.
-
 ### KDBindings
-It began development at roughly the same time as `reactive-cpp`; both projects were motivated by similar gaps in C++ for expressing reactive state and MVVM-style property bindings.
-KDBindings provides property bindings and signals, but at the time `reactive-cpp` was conceived it was **not glitch-free**, meaning that dependent properties could temporarily observe inconsistent intermediate states during update cascades.  
-For applications where correctness and consistency between related properties matters (for example in UI view-models), this behavior can be problematic.
 
-`reactive-cpp` guarantees **glitch-free updates** by construction: all dependencies are recalculated in a stable order before any observers are notified.
-
+KDBindings and `reactive-cpp` both provide properties and signals for C++
+applications. A design goal of `reactive-cpp` is glitch-free propagation.
+For example, if two values depend on the same input, a binding that combines
+them should see both updated values together.
 
 ### LiveCells
-LiveCells is conceptually the closest library to `reactive-cpp`, and in many use cases the two could be used interchangeably.  
-Both libraries provide value-based reactivity, automatic propagation, and a declarative model of dependent values.
 
-However, the internal binding mechanisms differ significantly:
+LiveCells supports both explicit dependencies and automatic dependency
+discovery. Automatic discovery keeps expressions compact, but adds runtime
+overhead because the library tracks cell reads during evaluation.
 
-- **LiveCells automatically detects dependencies** by evaluating the lambda and tracking every `cell` access.  
-  This allows very compact syntax, but also permits **dangerous constructions**, such as lambdas that capture objects by reference.  
-  If the captured object goes out of scope, this may lead to **dangling references** inside the reactive graph.
-
-- **reactive-cpp intentionally avoids automatic dependency discovery.**  
-  Instead, each binding **explicitly lists the properties and objects it depends on**, making the dependency graph fully visible and predictable.  
-  reactive-cpp also includes **safety mechanisms that automatically invalidate a binding when one of its dependencies is destroyed**, preventing use-after-free scenarios.
+In `reactive-cpp`, bindings require an explicit list of dependencies.
+This makes the dependency graph visible in the code and avoids the runtime
+cost of discovering dependencies. Because every dependency is known, a binding
+detaches automatically when one of them is destroyed instead of reading a
+dangling object.
 
 ### RxCpp
-RxCpp implements a full ReactiveX-style **stream-based FRP** system, suited for asynchronous flows, event pipelines, schedulers, and time-based operators.  
-It is extremely capable, but operates in a different conceptual domain:  
-**event streams**, not **reactive state**.
 
-`reactive-cpp` focuses exclusively on **value reactivity**:
-
-- stable and deterministic state  
-- glitch-free propagation  
-- straightforward binding relationships  
-- ideal for MVVM, game logic, tools, and UI models
-
-If you need declarative, always-consistent reactive properties rather than observable event streams, `reactive-cpp` offers a lightweight and direct solution.
+RxCpp models streams of events with operators for filtering, combining and
+transforming them over time. `reactive-cpp` models the current values of
+properties and the relationships between them.
 
 ## Is this library production-ready?
 
