@@ -256,3 +256,39 @@ TEST_CASE("make_binding owns captures and passes values to generic lambdas")
     name = "world";
     REQUIRE(result == 8);
 }
+
+template <typename F>
+concept binds_int = requires(F f, property<int>& source) {
+    make_binding(std::move(f), source);
+};
+
+static_assert(binds_int<decltype([](int v) { return v; })>);
+static_assert(!binds_int<decltype([](const std::string&) { return 0; })>);
+static_assert(!binds_int<decltype([n = 0](int v) mutable { return v + ++n; })>);
+
+TEST_CASE("make_binding deduces and invokes the const overload")
+{
+    struct scale
+    {
+        int operator()(int v) const { return v * 2; }
+        double operator()(int) { return -1.0; }
+    };
+
+    property<int> source{3};
+    property<int> result = make_binding(scale{}, source);
+    REQUIRE(result == 6);
+}
+
+TEST_CASE(
+    "captured references are read only when a dependency triggers evaluation")
+{
+    int scale = 2;
+    property<int> source{1};
+    property<int> result =
+        make_binding([&scale](int v) { return v * scale; }, source);
+    REQUIRE(result == 2);
+    scale = 10;
+    REQUIRE(result == 2);
+    source = 3;
+    REQUIRE(result == 30);
+}

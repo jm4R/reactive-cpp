@@ -4,8 +4,12 @@
 #include <circle/reactive/property.hpp>
 #include <circle/reactive/ptr.hpp>
 
+#include <concepts>
+#include <functional>
 #include <memory>
 #include <tuple>
+#include <type_traits>
+#include <utility>
 
 namespace circle {
 
@@ -124,7 +128,8 @@ public:
         return std::apply(
             [this](auto&... args) {
                 return std::invoke(
-                    function_, static_cast<const detail::tt<Args>&>(args)...);
+                    std::as_const(function_),
+                    static_cast<const detail::tt<Args>&>(args)...);
             },
             arguments_);
     }
@@ -147,11 +152,13 @@ using binding =
 template <typename T, typename... Args>
 using binding_ptr = std::unique_ptr<binding<T, Args...>>;
 
+// Only props trigger updates. Captured references must outlive the binding.
 template <typename F, typename... Args>
+    requires std::invocable<const F&, const detail::tt<Args>&...>
 inline auto make_binding(F f, Args&... props)
 {
     using R = std::remove_cvref_t<
-        std::invoke_result_t<F&, const detail::tt<Args>&...>>;
+        std::invoke_result_t<const F&, const detail::tt<Args>&...>>;
     using provider = detail::callable_binding<R, F, Args...>;
     return value_provider_ptr<R>{
         std::make_unique<provider>(props..., std::move(f))};
