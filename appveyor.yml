@@ -45,7 +45,7 @@ before_build:
     cmake -S . --preset=ci-g++-10
 
     echo && echo "------- CLANG PROJECT GENERATION -------"
-    clang++-10 --version
+    clang++-12 --version
     cmake -S . --preset=ci-clang++-12
 
     echo && echo "------- UNDEFINED BEHAVIOR SANITIZER PROJECT GENERATION -------"
