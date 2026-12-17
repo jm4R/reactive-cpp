@@ -17,5 +17,6 @@ endif()
 add_subdirectory(src)
 
 if (REACTIVE_CPP_TEST)
+    enable_testing()
     add_subdirectory(test)
 endif()

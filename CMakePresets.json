@@ -35,8 +35,7 @@
       "name": "ci-g++-10",
       "inherits": "debug",
       "cacheVariables": {
-        "CMAKE_CXX_COMPILER": "g++-10",
-        "REACTIVE_CPP_COVERAGE": "ON"
+        "CMAKE_CXX_COMPILER": "g++-10"
       }
     },
     {

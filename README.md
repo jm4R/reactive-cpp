@@ -4,10 +4,10 @@
 
 A minimal alternative to [RxCpp](https://reactivex.io/RxCpp/) and [LiveCells](https://gutev.dev/live_cells_cpp/) — ideal for MVVM, game logic, tools, and UI frameworks.
 
-Branch          | Appveyor | Codecov |
+Branch          | CI | Coverage |
 :-------------: | -------- | ------- |
-[`master`](https://github.com/jm4R/reactive-cpp/tree/master) | [![Build status](https://ci.appveyor.com/api/projects/status/ix6o5njakdpqvbrl/branch/master?svg=true)](https://ci.appveyor.com/project/jm4R/reactive-cpp/branch/master) | [![codecov](https://codecov.io/gh/jm4R/reactive-cpp/branch/master/graph/badge.svg)](https://codecov.io/gh/jm4R/reactive-cpp) |
-[`develop`](https://github.com/jm4R/reactive-cpp/tree/develop) | [![Build status](https://ci.appveyor.com/api/projects/status/ix6o5njakdpqvbrl/branch/develop?svg=true)](https://ci.appveyor.com/project/jm4R/reactive-cpp/branch/develop) | [![codecov](https://codecov.io/gh/jm4R/reactive-cpp/branch/develop/graph/badge.svg)](https://codecov.io/gh/jm4R/reactive-cpp) |
+[`master`](https://github.com/jm4R/reactive-cpp/tree/master) | [![CI](https://github.com/jm4R/reactive-cpp/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/jm4R/reactive-cpp/actions/workflows/ci.yml?query=branch%3Amaster) | [![coverage](https://img.shields.io/endpoint?url=https://jm4r.github.io/reactive-cpp/coverage/master/badge.json)](https://jm4r.github.io/reactive-cpp/coverage/master/) |
+[`develop`](https://github.com/jm4R/reactive-cpp/tree/develop) | [![CI](https://github.com/jm4R/reactive-cpp/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/jm4R/reactive-cpp/actions/workflows/ci.yml?query=branch%3Adevelop) | [![coverage](https://img.shields.io/endpoint?url=https://jm4r.github.io/reactive-cpp/coverage/develop/badge.json)](https://jm4r.github.io/reactive-cpp/coverage/develop/) |
 
 ## Overview
 

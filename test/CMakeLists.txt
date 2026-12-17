@@ -6,7 +6,6 @@ endif()
 CPMAddPackage("gh:catchorg/Catch2@3.5.3")
 list(APPEND CMAKE_MODULE_PATH "${Catch2_SOURCE_DIR}/extras")
 
-enable_testing()
 include(Catch)
 
 add_executable(circle-reactive-test

@@ -262,9 +262,16 @@ concept binds_int = requires(F f, property<int>& source) {
     make_binding(std::move(f), source);
 };
 
-static_assert(binds_int<decltype([](int v) { return v; })>);
-static_assert(!binds_int<decltype([](const std::string&) { return 0; })>);
-static_assert(!binds_int<decltype([n = 0](int v) mutable { return v + ++n; })>);
+// Named because Clang 12 rejects lambdas in unevaluated operands.
+namespace {
+constexpr auto identity = [](int v) { return v; };
+constexpr auto takes_string = [](const std::string&) { return 0; };
+const auto mutable_counter = [n = 0](int v) mutable { return v + ++n; };
+} // namespace
+
+static_assert(binds_int<decltype(identity)>);
+static_assert(!binds_int<decltype(takes_string)>);
+static_assert(!binds_int<decltype(mutable_counter)>);
 
 TEST_CASE("make_binding deduces and invokes the const overload")
 {
