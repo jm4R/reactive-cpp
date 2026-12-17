@@ -16,6 +16,7 @@ place its code inside `main()` with the headers below.
 #include <cassert>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 ```
@@ -27,8 +28,10 @@ place its code inside `main()` with the headers below.
 | Derive a value from other properties | [Bindings](#bindings) |
 | Pass extra configuration to a calculation | [Advanced bindings](#advanced-bindings) |
 | Override a value or stop following a source | [Managing bindings](#managing-bindings) |
+| Validate, delay or animate a write | [Intercepting writes](#intercepting-writes) |
 | Publish an event | [Signals](#signals) |
 | Control a subscription's lifetime | [Connections](#connections) |
+| Mute notifications temporarily | [Blocking notifications](#blocking-notifications) |
 | React to several inputs in one callback | [Observers](#observers) |
 | Track an object's lifetime | [Pointer tracking](#pointer-tracking) |
 | Publish several changes together | [Transactions](#transactions) |
@@ -52,7 +55,9 @@ assert(title == std::string{"Ready"});
 assert(title->size() == 5);
 ```
 
-This prints `Draft` and then `Ready`. Copying a property copies its current
+This prints `Draft` and then `Ready`. `title |= callback` is a shorthand for
+`connect()` that returns no connection, so the callback stays connected for
+the lifetime of the property. Copying a property copies its current
 value. Use [a binding](#bindings) to keep two values in sync.
 
 ## Read-only properties and views
@@ -183,11 +188,58 @@ source = 9;
 assert(*result == 8);
 ```
 
+## Intercepting writes
+
+`intercept()` installs a callback that sees every write before it is stored:
+assignments, `assign()`, `set_current_value()` and binding updates. Call
+`defer()` on the request to keep the current value and skip notifications.
+The returned handle can later store a value directly with `publish()`, which
+bypasses the interceptor. This is how an animation can take over a property.
+
+```cpp
+using namespace circle;
+
+property<int> width{0};
+std::optional<int> target;
+interceptor_handle<int> animation = width.intercept(
+    [&target](change_request<int>& request) {
+        target = request.value();
+        request.defer();
+    });
+
+width = 100; // deferred: width keeps 0 and emits nothing
+assert(*width == 0 && *target == 100);
+
+animation.publish(50); // an animation step bypasses the interceptor
+assert(*width == 50);
+
+animation.reset(); // writes are stored directly again
+width = 100;
+assert(*width == 100);
+```
+
+A property accepts one active interceptor. Calling `intercept()` again
+before `reset()` throws `std::logic_error`. The handle does not own the
+interceptor: destroying it leaves the interceptor installed, so call
+`reset()` when you are done. The interceptor follows the property when it
+moves and is removed when the property is destroyed.
+
+Pass a second callback to `intercept()` to react when the interceptor is
+reset or the property is destroyed, for example to stop a timer. Afterwards
+`valid()` returns `false`, `publish()` returns `false` and `current()` returns
+`std::nullopt`.
+
+`request.value()` refers to the written value only during the callback, so
+copy it if you need it later. A deferred write still has its other effects:
+an assignment removes the binding, and `assign()` returns `false` because
+the value did not change.
+
 ## Signals
 
 Use a `signal` for an event such as a button click. Every call to `emit()`
 invokes the connected callbacks synchronously, even when two events have the
 same arguments. A new subscriber receives only future events.
+`scored += callback` is a shorthand for `scored.connect(callback)`.
 
 ```cpp
 using namespace circle;
@@ -250,6 +302,40 @@ used by the callback first. The property invokes the callback immediately.
 The connections are bound to `this`, so a class derived from
 `connections_handler` cannot be copied or moved. Create a new object
 instead, and keep it at a stable address, for example in a `std::unique_ptr`.
+
+## Blocking notifications
+
+A `connection_blocker` mutes one connection and a `signal_blocker` mutes every
+connection of a signal. Both restore the previous state when they go out of
+scope or when you call `dismiss()`, so nested blockers are safe.
+
+```cpp
+using namespace circle;
+
+int saves = 0;
+property<std::string> document{"draft"};
+property<std::size_t> length = BIND(document, document.size());
+connection autosave = document.value_changed().connect([&saves] { ++saves; });
+
+{
+    connection_blocker paused{autosave};
+    document = "loading";
+}
+document = "edited";
+assert(saves == 1);
+
+{
+    signal_blocker quiet{document.value_changed()};
+    document = "reset";
+}
+assert(saves == 1);
+assert(*length == 5); // bindings still follow the value
+```
+
+Notifications emitted while blocked are dropped, not replayed later. Blocking
+`value_changed()` does not stop bindings, which update on `value_changing()`.
+To defer notifications and publish them once, use a
+[transaction](#transactions).
 
 ## Observers
 
