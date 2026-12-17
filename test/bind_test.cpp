@@ -242,3 +242,61 @@ TEST_CASE("binding", "[binding]")
         REQUIRE(called == 6);
     }
 }
+
+TEST_CASE("make_binding owns captures and passes values to generic lambdas")
+{
+    property<std::string> name{"hi"};
+    auto offset = std::make_unique<int>(3);
+    property<int> result = make_binding(
+        [offset = std::move(offset)](const auto& text) {
+            return static_cast<int>(text.size()) + *offset;
+        },
+        name);
+    REQUIRE(result == 5);
+    name = "world";
+    REQUIRE(result == 8);
+}
+
+template <typename F>
+concept binds_int = requires(F f, property<int>& source) {
+    make_binding(std::move(f), source);
+};
+
+// Named because Clang before 17 lacks full support for lambdas in
+// unevaluated operands.
+namespace {
+constexpr auto identity = [](int v) { return v; };
+constexpr auto takes_string = [](const std::string&) { return 0; };
+const auto mutable_counter = [n = 0](int v) mutable { return v + ++n; };
+} // namespace
+
+static_assert(binds_int<decltype(identity)>);
+static_assert(!binds_int<decltype(takes_string)>);
+static_assert(!binds_int<decltype(mutable_counter)>);
+
+TEST_CASE("make_binding deduces and invokes the const overload")
+{
+    struct scale
+    {
+        int operator()(int v) const { return v * 2; }
+        double operator()(int) { return -1.0; }
+    };
+
+    property<int> source{3};
+    property<int> result = make_binding(scale{}, source);
+    REQUIRE(result == 6);
+}
+
+TEST_CASE(
+    "captured references are read only when a dependency triggers evaluation")
+{
+    int scale = 2;
+    property<int> source{1};
+    property<int> result =
+        make_binding([&scale](int v) { return v * scale; }, source);
+    REQUIRE(result == 2);
+    scale = 10;
+    REQUIRE(result == 2);
+    source = 3;
+    REQUIRE(result == 30);
+}

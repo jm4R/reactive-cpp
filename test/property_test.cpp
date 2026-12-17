@@ -1,3 +1,4 @@
+#include <circle/reactive/bind.hpp>
 #include <circle/reactive/property.hpp>
 
 #include <catch2/catch_all.hpp>
@@ -232,6 +233,16 @@ TEST_CASE("property")
         REQUIRE_FALSE((pval < pval));
         REQUIRE_FALSE((pval != pval));
     }
+
+    SECTION("comparison with a value of a convertible type")
+    {
+        property<float> p = 1000.f;
+
+        REQUIRE(p == 1000);
+        REQUIRE((1000 == p));
+        REQUIRE((p != 999));
+        REQUIRE((999 != p));
+    }
 }
 
 struct test_provider final : value_provider<int>
@@ -444,4 +455,23 @@ TEST_CASE("property_ref")
         p2 = 200;
         REQUIRE(*ptr2 == 10);
     }
+}
+
+TEST_CASE("has_provider tracks assignment, detachment and source destruction")
+{
+    property<int> result;
+    REQUIRE_FALSE(result.has_provider());
+    {
+        property<int> source{5};
+        result = BIND_EQ(source);
+        result.set_current_value(7);
+        REQUIRE(result.has_provider());
+        result = 7;
+        REQUIRE_FALSE(result.has_provider());
+        result = BIND_EQ(source);
+        result.detach();
+        REQUIRE_FALSE(result.has_provider());
+        result = BIND_EQ(source);
+    }
+    REQUIRE_FALSE(result.has_provider());
 }

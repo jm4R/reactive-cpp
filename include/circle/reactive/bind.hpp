@@ -4,15 +4,16 @@
 #include <circle/reactive/property.hpp>
 #include <circle/reactive/ptr.hpp>
 
+#include <concepts>
+#include <functional>
 #include <memory>
 #include <tuple>
+#include <type_traits>
+#include <utility>
 
 namespace circle {
 
 namespace detail {
-
-template <typename T>
-struct deref_impl;
 
 template <typename T>
 struct deref_impl<::circle::property<T>>
@@ -23,6 +24,26 @@ struct deref_impl<::circle::property<T>>
     deref_impl(const property_type& v) : ptr_{v} {}
     property_ref<value_type> ptr_;
     operator const value_type&() { return *ptr_; }
+};
+
+template <typename T>
+struct deref_impl<property_view<T>> : private deref_impl<property<T>>
+{
+    using deref_impl<property<T>>::operator const T&;
+
+    explicit deref_impl(const property_view<T>& view)
+        : deref_impl<property<T>>{view.source_}
+    {
+    }
+};
+
+template <typename T, typename Owner>
+struct deref_impl<readonly_property<T, Owner>> : deref_impl<property_view<T>>
+{
+    explicit deref_impl(const readonly_property<T, Owner>& source)
+        : deref_impl<property_view<T>>{static_cast<property_view<T>>(source)}
+    {
+    }
 };
 
 template <typename T>
@@ -66,13 +87,14 @@ using tt = typename std::remove_reference_t<T>::value_type;
 
 } // namespace detail
 
-template <typename T, typename... Args>
-class binding : public value_provider<T>
+namespace detail {
+template <typename T, typename F, typename... Args>
+class callable_binding : public value_provider<T>
 {
 public:
-    binding(Args&... props, T (*f)(const detail::tt<Args>&...))
+    callable_binding(Args&... props, F f)
         : arguments_{detail::deref<Args>{props}...},
-          function_{f},
+          function_{std::move(f)},
           observer_{props...}
     {
         observer_.set_changing_callback([this] { updating_(); });
@@ -80,13 +102,13 @@ public:
         observer_.set_destroyed_callback([this] { before_invalid_(); });
     }
 
-    ~binding() override = default;
+    ~callable_binding() override = default;
 
-    binding(binding&&) = delete;
-    binding& operator=(binding&&) = delete;
+    callable_binding(callable_binding&&) = delete;
+    callable_binding& operator=(callable_binding&&) = delete;
 
-    binding(const binding&) = delete;
-    binding& operator=(const binding&) = delete;
+    callable_binding(const callable_binding&) = delete;
+    callable_binding& operator=(const callable_binding&) = delete;
 
 public:
     void set_updating_callback(std::function<void()> clb) override
@@ -101,35 +123,45 @@ public:
     {
         before_invalid_ = std::move(clb);
     }
-    T get() override { return std::apply(function_, arguments_); }
+    T get() override
+    {
+        return std::apply(
+            [this](auto&... args) {
+                return std::invoke(
+                    std::as_const(function_),
+                    static_cast<const detail::tt<Args>&>(args)...);
+            },
+            arguments_);
+    }
 
 private:
-    using function_t = T (*)(const detail::tt<Args>&...);
     std::tuple<detail::deref<Args>...> arguments_;
-    function_t function_;
+    [[no_unique_address]] F function_;
     observer<sizeof...(Args)> observer_;
     std::function<void()> updating_;
     std::function<void()> updated_;
     std::function<void()> before_invalid_;
 };
 
+} // namespace detail
+
+template <typename T, typename... Args>
+using binding =
+    detail::callable_binding<T, T (*)(const detail::tt<Args>&...), Args...>;
+
 template <typename T, typename... Args>
 using binding_ptr = std::unique_ptr<binding<T, Args...>>;
 
-// This won't work with MSVC :(
-// template <typename T, typename... Args>
-// inline auto make_binding(T (*f)(const detail::tt<Args>&...), Args&... props)
-//    -> value_provider_ptr<T>
-//{
-//    return std::make_unique<binding<T, Args...>>(props..., f);
-//}
-
+// Only props trigger updates. Captured references must outlive the binding.
 template <typename F, typename... Args>
-inline auto make_binding(F* f, Args&... props)
+    requires std::invocable<const F&, const detail::tt<Args>&...>
+inline auto make_binding(F f, Args&... props)
 {
-    using R = std::invoke_result_t<F, const detail::tt<Args>&...>;
-    using B = value_provider_ptr<R>;
-    return static_cast<B&&>(std::make_unique<binding<R, Args...>>(props..., f));
+    using R = std::remove_cvref_t<
+        std::invoke_result_t<const F&, const detail::tt<Args>&...>>;
+    using provider = detail::callable_binding<R, F, Args...>;
+    return value_provider_ptr<R>{
+        std::make_unique<provider>(props..., std::move(f))};
 }
 
 // workaround for old msvc preprocessor:

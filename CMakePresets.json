@@ -35,24 +35,25 @@
       "name": "ci-g++-10",
       "inherits": "debug",
       "cacheVariables": {
-        "CMAKE_CXX_COMPILER": "g++-10",
-        "REACTIVE_CPP_COVERAGE": "ON"
+        "CMAKE_CXX_COMPILER": "g++-10"
       }
     },
     {
-      "name": "ci-clang++-12",
+      "name": "ci-clang++-14",
       "inherits": "debug",
       "cacheVariables": {
-        "CMAKE_CXX_COMPILER": "clang++-12"
+        "CMAKE_CXX_COMPILER": "clang++-14",
+        "CMAKE_CXX_FLAGS": "-stdlib=libc++",
+        "CMAKE_EXE_LINKER_FLAGS": "-stdlib=libc++"
       }
     },
     {
       "name": "ci-ubsan",
       "inherits": "debug",
       "cacheVariables": {
-        "CMAKE_CXX_COMPILER": "clang++-12",
-        "CMAKE_CXX_FLAGS": "-fsanitize=undefined -fno-sanitize-recover=all",
-        "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=undefined -fno-sanitize-recover=all"
+        "CMAKE_CXX_COMPILER": "clang++-14",
+        "CMAKE_CXX_FLAGS": "-stdlib=libc++ -fsanitize=undefined -fno-sanitize-recover=all",
+        "CMAKE_EXE_LINKER_FLAGS": "-stdlib=libc++ -fsanitize=undefined -fno-sanitize-recover=all"
       }
     },
     {
