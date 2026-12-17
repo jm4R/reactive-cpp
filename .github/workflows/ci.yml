@@ -25,8 +25,12 @@ jobs:
         preset: [ci-g++-10, ci-clang++-14, ci-ubsan]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Clang 14 cannot parse the runner's GCC 14 libstdc++ headers, so the
+      # Clang presets use libc++ 14.
       - name: Install compilers
-        run: sudo apt-get update && sudo apt-get install -y ninja-build g++-10 clang-14
+        run: >-
+          sudo apt-get update && sudo apt-get install -y
+          ninja-build g++-10 clang-14 libc++-14-dev libc++abi-14-dev
       - name: Configure
         run: cmake -S . --preset=${{ matrix.preset }}
       - name: Build
