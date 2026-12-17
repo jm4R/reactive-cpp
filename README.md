@@ -111,7 +111,7 @@ See the [user guide](docs/user-guide.md) for practical examples, from
 ## CI build targets
 
 * GCC 10
-* Clang 12
+* Clang 14
 * MSVC 2022
 * Emscripten 3.1
 

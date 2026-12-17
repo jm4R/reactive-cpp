@@ -262,7 +262,8 @@ concept binds_int = requires(F f, property<int>& source) {
     make_binding(std::move(f), source);
 };
 
-// Named because Clang 12 rejects lambdas in unevaluated operands.
+// Named because Clang before 17 lacks full support for lambdas in
+// unevaluated operands.
 namespace {
 constexpr auto identity = [](int v) { return v; };
 constexpr auto takes_string = [](const std::string&) { return 0; };

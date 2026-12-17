@@ -18,16 +18,15 @@ env:
 
 jobs:
   linux:
-    # ubuntu-24.04 no longer packages clang-12.
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        preset: [ci-g++-10, ci-clang++-12, ci-ubsan]
+        preset: [ci-g++-10, ci-clang++-14, ci-ubsan]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install compilers
-        run: sudo apt-get update && sudo apt-get install -y ninja-build g++-10 clang-12
+        run: sudo apt-get update && sudo apt-get install -y ninja-build g++-10 clang-14
       - name: Configure
         run: cmake -S . --preset=${{ matrix.preset }}
       - name: Build
@@ -36,7 +35,7 @@ jobs:
         run: ctest --test-dir build/${{ matrix.preset }} --output-on-failure --no-tests=error
 
   coverage:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     env:
       # The default gcov belongs to a newer GCC and cannot read g++-10 data.
       GCOV: gcov-10
@@ -45,7 +44,7 @@ jobs:
       - name: Install compiler and gcovr
         run: |
           sudo apt-get update && sudo apt-get install -y ninja-build g++-10
-          pip install gcovr==8.9
+          pipx install gcovr==8.9
       - name: Configure
         run: cmake -S . --preset=ci-coverage
       - name: Build
