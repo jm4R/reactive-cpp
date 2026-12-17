@@ -300,3 +300,31 @@ TEST_CASE(
     source = 3;
     REQUIRE(result == 30);
 }
+
+TEST_CASE(
+    "bindings accept const pointer getters and follow the original object")
+{
+    struct model
+    {
+        ptr<int> owned = make_ptr<int>(3);
+        tracking_ptr<int> tracked{owned};
+
+        const ptr<int>& source() const { return owned; }
+        const tracking_ptr<int>& target() const { return tracked; }
+    } m;
+
+    auto other = make_ptr<int>(10);
+    property<int> offset{1};
+    property<int> direct = BIND_EQ(m.source());
+    property<int> result = BIND((m.target(), value), offset, value + offset);
+    REQUIRE(direct == 3);
+    REQUIRE(result == 4);
+
+    m.tracked = other;
+    offset = 2;
+    REQUIRE(result == 5);
+    m.owned.reset();
+    REQUIRE_FALSE(direct.has_provider());
+    REQUIRE_FALSE(result.has_provider());
+    REQUIRE(result == 5);
+}

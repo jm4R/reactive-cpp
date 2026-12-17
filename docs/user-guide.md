@@ -372,12 +372,12 @@ using namespace circle;
 
 struct settings { int scale = 2; };
 auto owner = make_ptr<settings>();
-tracking_ptr config{owner};
+const tracking_ptr config{owner};
 property<int> input{3};
 property scaled = BIND(config, input, config.scale * input);
 assert(*scaled == 6);
 
-owner->scale = 4;
+config->scale = 4;
 assert(*scaled == 6);
 input = 5;
 assert(*scaled == 20);
@@ -392,6 +392,16 @@ assert(*scaled == 20);
 The binding detaches when the tracked object is destroyed. Changing a plain
 field emits no notification. To observe the scale itself, declare it as a
 property and list `(owner->scale, scale)` as a dependency.
+
+A const handle fixes which object you point to. You can still modify the
+object through `get()`, `*` or `->`. Use `tracking_ptr<const T>` or
+`ptr<const T>` for read-only access to the object. A const tracking handle
+still becomes null when its owner destroys the object.
+
+A getter returning `const tracking_ptr<T>&` or `const ptr<T>&` can be used
+directly in `BIND`, provided the handle is valid. The binding tracks the
+object selected at setup. Reassigning the underlying handle does not
+redirect an existing binding to another object.
 
 ## Transactions
 

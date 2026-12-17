@@ -259,3 +259,41 @@ TEST_CASE("tracking from this")
     REQUIRE(trackable_derived::destroyed);
     REQUIRE(local_destroyed);
 }
+
+namespace {
+template <typename P>
+constexpr bool preserves_pointee_type =
+    std::is_same_v<decltype(std::declval<const P&>().get()),
+                   typename P::value_type*> &&
+    std::is_same_v<decltype(std::declval<const P&>().operator->()),
+                   typename P::value_type*> &&
+    std::is_same_v<decltype(*std::declval<const P&>()),
+                   typename P::value_type&>;
+
+static_assert(preserves_pointee_type<circle::ptr<int>>);
+static_assert(preserves_pointee_type<circle::ptr<const int>>);
+static_assert(preserves_pointee_type<circle::tracking_ptr<int>>);
+static_assert(preserves_pointee_type<circle::tracking_ptr<const int>>);
+} // namespace
+
+TEST_CASE("const handles allow writes to mutable objects and track destruction")
+{
+    struct model
+    {
+        int value = 0;
+    };
+    auto owner = circle::make_ptr<model>();
+    const auto& handle = owner;
+    const circle::tracking_ptr tracked{owner};
+    circle::tracking_ptr<const model> reader{tracked};
+
+    handle->value = 1;
+    REQUIRE((*tracked).value == 1);
+    tracked->value = 2;
+    REQUIRE((*handle).value == 2);
+    REQUIRE(reader->value == 2);
+
+    owner.reset();
+    REQUIRE_FALSE(tracked);
+    REQUIRE_FALSE(reader);
+}

@@ -130,6 +130,12 @@ public:
         return *data_.before_destroyed_;
     }
 
+    const signal<>& before_destroyed() const
+    {
+        assert(data_);
+        return *data_.before_destroyed_;
+    }
+
     void reset() noexcept
     {
         if (data_ && !data_.before_destroyed_->pending_emission())
@@ -146,23 +152,13 @@ public:
 
     explicit operator bool() const noexcept { return !!data_; }
 
-    const T& operator*() const noexcept
-    {
-        assert(data_);
-        return *get();
-    }
-    T& operator*() noexcept
+    T& operator*() const noexcept
     {
         assert(data_);
         return *get();
     }
 
-    const T* operator->() const noexcept
-    {
-        assert(data_);
-        return get();
-    }
-    T* operator->() noexcept
+    T* operator->() const noexcept
     {
         assert(data_);
         return get();
@@ -188,7 +184,7 @@ public:
 template <typename T>
 class tracking_ptr
 {
-    T* ptr_{};
+    mutable T* ptr_{};
     signal<>* before_destroyed_{};
     scoped_connection destroyed_connection_;
 
@@ -323,6 +319,12 @@ public:
         return *before_destroyed_;
     }
 
+    const signal<>& before_destroyed() const
+    {
+        assert(before_destroyed_);
+        return *before_destroyed_;
+    }
+
     explicit operator bool() const noexcept { return !!ptr_; }
     bool operator==(T* ptr) const noexcept { return ptr == ptr_; }
     bool operator!=(T* ptr) const noexcept { return ptr != ptr_; }
@@ -341,33 +343,19 @@ public:
         return ptr_ == other.ptr_;
     }
 
-    const T* operator->() const noexcept
+    T* operator->() const noexcept
     {
         assert(ptr_);
         return get();
     }
 
-    T* operator->() noexcept
-    {
-        assert(ptr_);
-        return get();
-    }
-
-    const T& operator*() const noexcept
+    T& operator*() const noexcept
     {
         assert(ptr_);
         return *get();
     }
 
-    T& operator*() noexcept
-    {
-        assert(ptr_);
-        return *get();
-    }
-
-    const T* get() const noexcept { return ptr_; }
-
-    T* get() noexcept { return ptr_; }
+    T* get() const noexcept { return ptr_; }
 
 private:
     connection connect_destroyed() noexcept
@@ -378,7 +366,7 @@ private:
             [this]() noexcept { on_destroyed(); });
     }
 
-    void on_destroyed() noexcept { ptr_ = nullptr; }
+    void on_destroyed() const noexcept { ptr_ = nullptr; }
 };
 
 template <class T, class U>
