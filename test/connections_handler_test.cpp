@@ -4,7 +4,20 @@
 
 #include <catch2/catch_all.hpp>
 
+#include <type_traits>
+
 using namespace circle;
+
+namespace {
+struct derived_handler : connections_handler
+{
+};
+} // namespace
+
+static_assert(!std::is_copy_constructible_v<derived_handler>);
+static_assert(!std::is_copy_assignable_v<derived_handler>);
+static_assert(!std::is_move_constructible_v<derived_handler>);
+static_assert(!std::is_move_assignable_v<derived_handler>);
 
 TEST_CASE("connections_handler")
 {

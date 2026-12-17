@@ -242,8 +242,14 @@ signal<int> scored;
 scored.emit(2); // The counter has disconnected.
 ```
 
+Arguments after the method name are passed before the signal's arguments,
+so `AUTO_CONNECT(scored, add_for, player_id)` calls `add_for(player_id, points)`.
 When subscribing to a property with `AUTO_CONNECT`, initialize the state
 used by the callback first. The property invokes the callback immediately.
+
+The connections are bound to `this`, so a class derived from
+`connections_handler` cannot be copied or moved. Create a new object
+instead, and keep it at a stable address, for example in a `std::unique_ptr`.
 
 ## Observers
 

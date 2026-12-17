@@ -8,6 +8,11 @@ namespace circle {
 
 class connections_handler
 {
+public:
+    connections_handler() = default;
+    connections_handler(const connections_handler&) = delete;
+    connections_handler& operator=(const connections_handler&) = delete;
+
 protected:
     std::vector<circle::scoped_connection> circle_connections_;
 };
