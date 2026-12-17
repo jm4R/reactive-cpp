@@ -38,9 +38,9 @@ struct deref_impl<property_view<T>> : private deref_impl<property<T>>
 };
 
 template <typename T, typename Owner>
-struct deref_impl<read_only_property<T, Owner>> : deref_impl<property_view<T>>
+struct deref_impl<readonly_property<T, Owner>> : deref_impl<property_view<T>>
 {
-    explicit deref_impl(const read_only_property<T, Owner>& source)
+    explicit deref_impl(const readonly_property<T, Owner>& source)
         : deref_impl<property_view<T>>{static_cast<property_view<T>>(source)}
     {
     }

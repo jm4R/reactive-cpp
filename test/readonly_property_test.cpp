@@ -12,7 +12,7 @@ using namespace circle;
 namespace {
 struct model
 {
-    read_only_property<int, model> count{2};
+    readonly_property<int, model> count{2};
     void update(int n) { count.set(n); }
 };
 

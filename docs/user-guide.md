@@ -62,7 +62,7 @@ value. Use [a binding](#bindings) to keep two values in sync.
 
 ## Read-only properties and views
 
-Use `read_only_property<T, Owner>` to store a value in a single public member.
+Use `readonly_property<T, Owner>` to store a value in a single public member.
 Only `Owner` can call `set()` with a value or a binding. Derived classes
 do not inherit that access. Anyone can read, observe or bind to the property.
 
@@ -71,7 +71,7 @@ using namespace circle;
 
 struct model
 {
-    read_only_property<int, model> count{0};
+    readonly_property<int, model> count{0};
     void append() { count.set(*count + 1); }
 };
 

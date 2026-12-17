@@ -695,14 +695,14 @@ private:
 };
 
 template <typename T, typename Owner>
-class read_only_property final
-    : public detail::property_reader<T, read_only_property<T, Owner>>
+class readonly_property final
+    : public detail::property_reader<T, readonly_property<T, Owner>>
 {
 public:
-    read_only_property() = default;
-    explicit read_only_property(T value) : source_{std::move(value)} {}
-    read_only_property(const read_only_property&) = delete;
-    read_only_property& operator=(const read_only_property&) = delete;
+    readonly_property() = default;
+    explicit readonly_property(T value) : source_{std::move(value)} {}
+    readonly_property(const readonly_property&) = delete;
+    readonly_property& operator=(const readonly_property&) = delete;
 
     operator property_view<T>() const& noexcept
     {
@@ -712,7 +712,7 @@ public:
 
 private:
     friend Owner;
-    friend class detail::property_reader<T, read_only_property>;
+    friend class detail::property_reader<T, readonly_property>;
     bool set(const T& value) { return source_.assign(value); }
     bool set(T&& value) { return source_.assign(std::move(value)); }
     bool set(value_provider_ptr<T> provider)
