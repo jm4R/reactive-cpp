@@ -2,11 +2,39 @@
 
 #include <circle/reactive/signal.hpp>
 
+#include <initializer_list>
 #include <memory>
+#include <type_traits>
+#include <utility>
 
 namespace circle {
 
 namespace detail {
+
+class lifetime_signal final : public signal<>
+{
+public:
+    lifetime_signal() = default;
+    lifetime_signal(lifetime_signal&&) = default;
+    lifetime_signal& operator=(lifetime_signal&&) = default;
+
+    void notify()
+    {
+        emit();
+        if (connections_)
+            connections_->lifetime_ended();
+    }
+
+    ~lifetime_signal() { invalidate_remaining(); }
+
+    void invalidate_remaining() noexcept
+    {
+        // A failed constructor has no owner to call notify(). Public callbacks
+        // require a complete object, so only invalidate handles and bindings.
+        if (connections_)
+            connections_->invalidate_remaining();
+    }
+};
 
 class tracking_from_this_tag
 {
@@ -20,7 +48,9 @@ template <typename T>
 struct obj_with_signal
 {
     T obj_;
-    signal<> before_destroyed_;
+    lifetime_signal before_destroyed_;
+
+    lifetime_signal& lifetime() noexcept { return before_destroyed_; }
 
     template <typename... Args>
     obj_with_signal(Args&&... args) : obj_{std::forward<Args>(args)...}
@@ -32,15 +62,11 @@ template <tracking_from_this_enabled T>
 struct obj_with_signal<T>
 {
     T obj_;
-    signal<>& before_destroyed_; // in this specialization signal must already
-                                 // be constructed on T's constructor to be able
-                                 // to use tracking_from_this from inside. We
-                                 // only keep reference here.
+
+    lifetime_signal& lifetime() noexcept { return obj_.before_destroyed_; }
 
     template <typename... Args>
-    obj_with_signal(Args&&... args)
-        : obj_{std::forward<Args>(args)...},
-          before_destroyed_{obj_.before_destroyed_}
+    obj_with_signal(Args&&... args) : obj_{std::forward<Args>(args)...}
     {
     }
 };
@@ -49,7 +75,7 @@ template <typename T>
 struct ptr_data
 {
     std::shared_ptr<T> data_;
-    signal<>* before_destroyed_{};
+    lifetime_signal* before_destroyed_{};
 
     operator bool() const { return !!data_; }
 };
@@ -60,7 +86,7 @@ ptr_data<T> make_ptr_data(Args&&... args)
     auto ows =
         std::make_shared<obj_with_signal<T>>(std::forward<Args>(args)...);
     auto obj_ptr = std::shared_ptr<T>{ows, &ows->obj_}; // aliasing constructor
-    return {std::move(obj_ptr), &ows->before_destroyed_};
+    return {std::move(obj_ptr), &ows->lifetime()};
 }
 
 } // namespace detail
@@ -140,7 +166,7 @@ public:
     {
         if (data_ && !data_.before_destroyed_->pending_emission())
         {
-            data_.before_destroyed_->emit();
+            data_.before_destroyed_->notify();
             data_.data_.reset();
             data_.before_destroyed_ = nullptr;
         }
@@ -181,11 +207,63 @@ public:
     }
 };
 
+// Inline owner. Observers must be invalidated before T's
+// most-derived destructor starts, so T is a member rather than a base.
+template <typename T>
+class trackable final
+{
+    template <typename>
+    friend class tracking_ptr;
+
+    // A direct initializer_list constructor would treat {{"a", "b"}} as
+    // one string constructed from two iterators, and {{}} as one element.
+    template <typename E>
+    struct list_argument
+    {
+        list_argument(std::initializer_list<E> values) : values(values) {}
+        std::initializer_list<E> values;
+    };
+
+    mutable detail::obj_with_signal<T> storage_;
+
+public:
+    using value_type = T;
+
+    template <typename... Args>
+        requires requires(Args&&... args) { T{std::forward<Args>(args)...}; }
+    explicit trackable(Args&&... args) : storage_{std::forward<Args>(args)...}
+    {
+    }
+
+    template <typename U = T>
+    explicit trackable(list_argument<typename U::value_type> list)
+        requires requires { T{list.values}; }
+        : storage_{list.values}
+    {
+    }
+
+    trackable(const trackable&) = delete;
+    trackable& operator=(const trackable&) = delete;
+    trackable(trackable&&) = delete;
+    trackable& operator=(trackable&&) = delete;
+
+    ~trackable() { storage_.lifetime().notify(); }
+
+    T* get() const noexcept { return std::addressof(storage_.obj_); }
+    T& operator*() const noexcept { return *get(); }
+    T* operator->() const noexcept { return get(); }
+
+    const signal<>& before_destroyed() const noexcept
+    {
+        return storage_.lifetime();
+    }
+};
+
 template <typename T>
 class tracking_ptr
 {
     mutable T* ptr_{};
-    signal<>* before_destroyed_{};
+    mutable signal<>* before_destroyed_{};
     scoped_connection destroyed_connection_;
 
     template <typename T2>
@@ -213,6 +291,16 @@ public:
           destroyed_connection_{connect_destroyed()}
     {
     }
+
+    template <typename Y>
+        requires std::is_convertible_v<Y*, T*>
+    tracking_ptr(const trackable<Y>& src)
+        : tracking_ptr{src.get(), &src.storage_.lifetime()}
+    {
+    }
+
+    template <typename Y>
+    tracking_ptr(const trackable<Y>&&) = delete;
 
     tracking_ptr(const tracking_ptr& other)
         : ptr_{other.ptr_},
@@ -362,12 +450,25 @@ private:
     {
         if (!ptr_)
             return {};
-        return before_destroyed_->connect(
+        // A subscription added during emission would miss invalidation.
+        if (before_destroyed_->pending_emission())
+        {
+            on_destroyed();
+            return {};
+        }
+        return before_destroyed_->connect_invalidation(
             [this]() noexcept { on_destroyed(); });
     }
 
-    void on_destroyed() const noexcept { ptr_ = nullptr; }
+    void on_destroyed() const noexcept
+    {
+        ptr_ = nullptr;
+        before_destroyed_ = nullptr;
+    }
 };
+
+template <typename T>
+tracking_ptr(const trackable<T>&) -> tracking_ptr<T>;
 
 template <class T, class U>
 tracking_ptr<T> static_pointer_cast(const tracking_ptr<U>& r) noexcept
@@ -382,10 +483,7 @@ public:
     template <typename T2 = T>
     tracking_ptr<T2> tracking_from_this()
     {
-        // NOTE: calling this function from object created without make_ptr
-        // usage is not currently verified and is treated as UB. This is
-        // different compared to
-        // std::enable_shared_from_this::shared_from_this() behavior!
+        // The object must be owned by make_ptr or trackable.
         return tracking_ptr<T2>{static_cast<T2*>(this), &before_destroyed_};
     }
 
@@ -397,11 +495,19 @@ public:
                                 &value->before_destroyed_};
     }
 
+protected:
+    // A base destructor may need to release owned children before the
+    // tracking base is destroyed during construction failure.
+    void invalidate_tracking() noexcept
+    {
+        before_destroyed_.invalidate_remaining();
+    }
+
 private:
     template <typename T2>
     friend struct detail::obj_with_signal;
 
-    signal<> before_destroyed_{};
+    detail::lifetime_signal before_destroyed_{};
 };
 
 template <typename T, typename... Args>

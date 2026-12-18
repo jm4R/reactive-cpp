@@ -6,11 +6,20 @@
 
 namespace circle {
 
+template <typename T>
+class tracking_ptr;
+
 namespace detail {
 
+template <typename T, typename F, typename... Args>
+class callable_binding;
+
 template <typename T>
-concept has_value_changing_signals = requires(T val)
-{
+concept is_tracking_pointer =
+    std::is_same_v<std::remove_cv_t<T>, tracking_ptr<typename T::value_type>>;
+
+template <typename T>
+concept has_value_changing_signals = requires(T val) {
     { val.value_changing() } -> ::circle::is_signal;
     { val.value_changed() } -> ::circle::is_signal;
 };
@@ -20,12 +29,20 @@ concept has_value_changing_signals = requires(T val)
 template <std::size_t N>
 class observer
 {
-public:
-    template <typename... LArgs>
-    observer(LArgs&... props)
+    template <typename T, typename F, typename... Args>
+    friend class detail::callable_binding;
+
+    template <bool Binding, typename... LArgs>
+    observer(std::bool_constant<Binding>, LArgs&... props)
         : changing_connections_{connect_changing(props)...},
           changed_connections_{connect_changed(props)...},
-          destroyed_connections_{connect_destroyed(props)...}
+          destroyed_connections_{connect_destroyed<Binding>(props)...}
+    {
+    }
+
+public:
+    template <typename... LArgs>
+    observer(LArgs&... props) : observer(std::false_type{}, props...)
     {
     }
 
@@ -76,10 +93,14 @@ private:
         }
     }
 
-    template <typename T>
+    template <bool Binding, typename T>
     connection connect_destroyed(T& p)
     {
-        return p.before_destroyed().connect(&observer::on_destroyed, this);
+        if constexpr (Binding && detail::is_tracking_pointer<T>)
+            return p.before_destroyed().connect_invalidation(
+                [this] { on_destroyed(); });
+        else
+            return p.before_destroyed().connect(&observer::on_destroyed, this);
     }
 
     void on_changing()

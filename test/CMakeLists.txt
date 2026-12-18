@@ -17,6 +17,7 @@ add_executable(circle-reactive-test
     readonly_property_test.cpp
     ptr_test.cpp
     signal_test.cpp
+    trackable_test.cpp
     transaction_test.cpp
 )
 
