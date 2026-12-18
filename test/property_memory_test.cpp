@@ -1,4 +1,5 @@
 #include <circle/reactive/property.hpp>
+#include <circle/reactive/ptr.hpp>
 #include <cstdio>
 #include <cstdlib>
 #include <new>
@@ -65,6 +66,8 @@ int main()
 {
     const auto initial = allocations;
     {
+        circle::trackable<int> value{42};
+        *value = 7;
         circle::signal<> s;
         s.emit();
         circle::property<int> p;
@@ -77,7 +80,7 @@ int main()
     }
     if (allocations != initial)
     {
-        std::fputs("Unconnected scalar properties/signals allocated\n", stderr);
+        std::fputs("Unobserved scalar objects allocated\n", stderr);
         return 1;
     }
 

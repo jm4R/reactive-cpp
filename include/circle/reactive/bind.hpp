@@ -7,6 +7,7 @@
 #include <concepts>
 #include <functional>
 #include <memory>
+#include <stdexcept>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -57,25 +58,16 @@ struct deref_impl<::circle::property_ref<T>>
     operator const value_type&() { return *ptr_; }
 };
 
-template <typename T>
-struct deref_impl<::circle::ptr<T>>
+template <typename P>
+    requires(std::same_as<P, ptr<typename P::value_type>> ||
+             std::same_as<P, trackable<typename P::value_type>> ||
+             std::same_as<P, tracking_ptr<typename P::value_type>>)
+struct deref_impl<P>
 {
-    using property_type = ::circle::ptr<T>;
-    using value_type = typename property_type::value_type;
+    using value_type = typename P::value_type;
 
-    deref_impl(const property_type& v) : ptr_{v} {}
-    ::circle::tracking_ptr<value_type> ptr_;
-    operator const value_type&() { return *ptr_; }
-};
-
-template <typename T>
-struct deref_impl<::circle::tracking_ptr<T>>
-{
-    using property_type = ::circle::tracking_ptr<T>;
-    using value_type = typename property_type::value_type;
-
-    deref_impl(const property_type& v) : ptr_{v} {}
-    ::circle::tracking_ptr<value_type> ptr_;
+    deref_impl(const P& v) : ptr_{v} {}
+    tracking_ptr<value_type> ptr_;
     operator const value_type&() { return *ptr_; }
 };
 
@@ -95,11 +87,13 @@ public:
     callable_binding(Args&... props, F f)
         : arguments_{detail::deref<Args>{props}...},
           function_{std::move(f)},
-          observer_{props...}
+          observer_{std::true_type{}, props...}
     {
-        observer_.set_changing_callback([this] { updating_(); });
-        observer_.set_changed_callback([this] { updated_(); });
-        observer_.set_destroyed_callback([this] { before_invalid_(); });
+        observer_.set_destroyed_callback([this] {
+            valid_ = false;
+            if (before_invalid_)
+                before_invalid_();
+        });
     }
 
     ~callable_binding() override = default;
@@ -113,18 +107,23 @@ public:
 public:
     void set_updating_callback(std::function<void()> clb) override
     {
-        updating_ = std::move(clb);
+        observer_.set_changing_callback(std::move(clb));
     }
     void set_updated_callback(std::function<void()> clb) override
     {
-        updated_ = std::move(clb);
+        observer_.set_changed_callback(std::move(clb));
     }
     void set_before_invalid_callback(std::function<void()> clb) override
     {
-        before_invalid_ = std::move(clb);
+        if (!valid_ && clb)
+            clb();
+        else
+            before_invalid_ = std::move(clb);
     }
     T get() override
     {
+        if (!valid_)
+            throw std::logic_error("binding dependency has expired");
         return std::apply(
             [this](auto&... args) {
                 return std::invoke(
@@ -138,8 +137,7 @@ private:
     std::tuple<detail::deref<Args>...> arguments_;
     [[no_unique_address]] F function_;
     observer<sizeof...(Args)> observer_;
-    std::function<void()> updating_;
-    std::function<void()> updated_;
+    bool valid_{true};
     std::function<void()> before_invalid_;
 };
 

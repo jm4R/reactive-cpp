@@ -23,6 +23,8 @@ namespace circle {
 
 namespace detail {
 
+class lifetime_signal;
+
 template <std::size_t... Is, typename F, typename Tuple>
 constexpr void invoke_impl(std::index_sequence<Is...>, F&& f, Tuple&& args)
 {
@@ -92,6 +94,7 @@ class connections_container final : public connections_container_base
         unsigned invoke_depth{};
         bool blocked{};
         bool lazy_disconnect{};
+        bool invalidation{};
     };
 
     const connection_data* find_impl(id connection_id) const noexcept
@@ -143,15 +146,20 @@ class connections_container final : public connections_container_base
     }
 
 public:
-    template <typename... LArgs>
+    template <bool InvalidationOnly = false, typename... LArgs>
     void invoke(LArgs&&... largs)
     {
-        if (blocked_)
+        if (blocked_ && !InvalidationOnly)
             return;
 
         increment_guard inv_depth_guard{iterations_depth_};
         for (auto& c : connections_)
         {
+            if constexpr (InvalidationOnly)
+            {
+                if (!c.invalidation)
+                    continue;
+            }
             if (active(c) && !c.blocked)
             {
                 increment_guard conn_depth_guard{c.invoke_depth};
@@ -164,13 +172,29 @@ public:
             post_invoke();
     }
 
+    void lifetime_ended() noexcept
+    {
+        if (!blocked_)
+            needs_invalidation_ = false;
+    }
+
+    void invalidate_remaining() noexcept
+    {
+        if (!iterations_depth_ && std::exchange(needs_invalidation_, false))
+            invoke<true>();
+    }
+
+    template <bool Invalidation = false>
     id connect(slot_type s)
     {
         const auto id = next_id();
-        if (!iterations_depth_)
-            connections_.push_back(connection_data{id, std::move(s)});
-        else
-            new_connections_.push_back(connection_data{id, std::move(s)});
+        auto& slots = iterations_depth_ ? new_connections_ : connections_;
+        slots.push_back(connection_data{id, std::move(s)});
+        if constexpr (Invalidation)
+        {
+            slots.back().invalidation = true;
+            needs_invalidation_ = true;
+        }
         return id;
     }
 
@@ -278,6 +302,7 @@ private:
 
     unsigned iterations_depth_{};
     bool blocked_{};
+    bool needs_invalidation_{};
 };
 
 } // namespace detail
@@ -384,6 +409,11 @@ template <typename... Args>
 class signal
 {
     friend class signal_blocker;
+    friend class detail::lifetime_signal;
+    template <typename>
+    friend class tracking_ptr;
+    template <std::size_t>
+    friend class observer;
 
     using connections_type = detail::connections_container<Args...>;
     using slot_type = std::function<void(Args...)>;
@@ -464,6 +494,13 @@ private:
         if (!connections_)
             connections_ = std::make_shared<connections_type>();
         return connections_;
+    }
+
+    connection connect_invalidation(slot_type f) const
+    {
+        make_connections();
+        return {connections_,
+                connections_->template connect<true>(std::move(f))};
     }
 
     connection connect_fun(std::function<void(Args...)> f) const

@@ -403,6 +403,63 @@ directly in `BIND`, provided the handle is valid. The binding tracks the
 object selected at setup. Reassigning the underlying handle does not
 redirect an existing binding to another object.
 
+### Inline ownership with `trackable<T>` (experimental)
+
+Use `trackable<T>` for a local variable or a data member with a stable address.
+It constructs `T` in place and cannot be copied, moved or reset. The wrapper
+itself needs no heap allocation. Constructing `T` and connecting observers may
+still allocate.
+
+For types that accept a list of `T::value_type`, use nested braces, for
+example `trackable<std::vector<int>> numbers{{1, 2, 3}};`.
+
+```cpp
+using namespace circle;
+
+struct settings { int scale = 2; };
+tracking_ptr<settings> config;
+property<int> input{3};
+property<int> scaled;
+{
+    trackable<settings> local;
+    config = local;
+    scaled = BIND(local, input, local.scale * input);
+    assert(*scaled == 6);
+}
+assert(!config);
+assert(!scaled.has_provider());
+```
+
+The wrapper emits `before_destroyed()` while the complete object is still
+alive. Callbacks run in sequence. By the time the most-derived destructor
+starts, existing tracking pointers (including pointers to base classes) are
+null and bindings have detached. A tracking pointer created during that
+notification is empty.
+
+If `T` inherits from `enable_tracking_from_this`, the wrapper reuses its
+signal. Inheriting from that base alone does not provide early notification.
+Use `make_ptr<T>()` or `trackable<T>` and avoid creating new observers from
+inside destructors. Do not block or disconnect all slots on the lifetime
+signal, as this would prevent invalidation.
+
+If construction throws after `tracking_from_this()` has escaped, both
+`make_ptr` and `trackable` clear the handles and detach their bindings as
+the tracking base is destroyed. Public `before_destroyed()` callbacks do
+not run for an incomplete object. Avoid publishing the handle until
+construction succeeds. During unwinding, derived members can already be
+gone before the tracking base gets a chance to invalidate it.
+
+If a base class releases owned objects that can call back into it, call
+the protected `invalidate_tracking()` at the start of that base destructor.
+This invalidates existing handles and bindings without notifying public
+slots. It is a fallback for incomplete construction. During normal destruction
+the owner has already delivered the lifetime notification.
+
+A binding returned by `make_binding` can wait for installation. If a
+dependency dies first, assigning the expired binding leaves the destination
+without a provider and preserves its last value. Calling `get()` directly on
+an expired binding throws `std::logic_error`.
+
 ## Transactions
 
 A transaction defers notifications for the listed properties. Direct reads

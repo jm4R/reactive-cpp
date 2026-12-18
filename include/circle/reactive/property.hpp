@@ -288,6 +288,9 @@ public:
         {
             provider_ = std::move(provider);
             connect_provider();
+            // An expired binding detaches as soon as its callback is installed.
+            if (!provider_)
+                return false;
             return request_value(provider_->get(), true);
         }
         return false;
