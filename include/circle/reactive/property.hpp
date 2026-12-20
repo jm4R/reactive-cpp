@@ -13,10 +13,20 @@
 
 namespace circle {
 
+template <typename T>
+class tracking_ptr;
+
 namespace detail {
 
 template <typename T>
 struct deref_impl;
+
+// Clearing an expired handle publishes a change even though both read as null.
+template <typename T>
+bool eq(const tracking_ptr<T>& a, const tracking_ptr<T>& b) noexcept
+{
+    return a == b && a.owner_equal(b);
+}
 
 template <typename T>
 constexpr bool eq(const T& v1, const T& v2)

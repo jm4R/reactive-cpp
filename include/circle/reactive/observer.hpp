@@ -39,17 +39,22 @@ class observer
     template <typename T, typename F, typename... Args>
     friend class detail::callable_binding;
 
-    template <bool Binding, typename... LArgs>
-    observer(std::bool_constant<Binding>, LArgs&... props)
-        : changing_connections_{connect_changing(props)...},
-          changed_connections_{connect_changed(props)...},
-          destroyed_connections_{connect_destroyed<Binding>(props)...}
+    template <bool Binding, typename Ready, typename... LArgs>
+    observer(std::bool_constant<Binding>, bool enabled, Ready ready,
+             LArgs&... props)
+        : changing_connections_{(enabled ? connect_changing(props, ready)
+                                         : connection{})...},
+          changed_connections_{
+              (enabled ? connect_changed(props, ready) : connection{})...},
+          destroyed_connections_{
+              (enabled ? connect_destroyed<Binding>(props) : connection{})...}
     {
     }
 
 public:
     template <typename... LArgs>
-    observer(LArgs&... props) : observer(std::false_type{}, props...)
+    observer(LArgs&... props)
+        : observer(std::false_type{}, true, [] { return true; }, props...)
     {
     }
 
@@ -74,12 +79,15 @@ public:
     }
 
 private:
-    template <typename T>
-    connection connect_changing(T& p)
+    template <typename T, typename Ready>
+    connection connect_changing(T& p, Ready ready)
     {
         if constexpr (detail::has_value_changing_signals<T>)
         {
-            return p.value_changing().connect(&observer::on_changing, this);
+            return p.value_changing().connect([this, ready] {
+                if (ready())
+                    on_changing();
+            });
         }
         else
         {
@@ -87,12 +95,15 @@ private:
         }
     }
 
-    template <typename T>
-    connection connect_changed(T& p)
+    template <typename T, typename Ready>
+    connection connect_changed(T& p, Ready ready)
     {
         if constexpr (detail::has_value_changing_signals<T>)
         {
-            return p.value_changed().connect(&observer::on_changed, this);
+            return p.value_changed().connect([this, ready] {
+                if (ready())
+                    on_changed();
+            });
         }
         else
         {

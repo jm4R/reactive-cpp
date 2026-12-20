@@ -362,3 +362,116 @@ TEST_CASE("expired handles retain their lifetime identity across address reuse")
     CHECK_FALSE(first.owner_equal(second));
     CHECK_FALSE(first.owner_equal(tracking_ptr<int>{}));
 }
+
+TEST_CASE("A tracking property distinguishes expired identities from empty")
+{
+    auto a = make_ptr<int>(1);
+    auto b = make_ptr<int>(2);
+    tracking_ptr first{a}, second{b};
+    property<tracking_ptr<int>> value{first};
+    int changes = 0;
+    value.value_changed().connect([&] { ++changes; });
+    a.reset();
+    b.reset();
+    CHECK(first == second);
+    CHECK_FALSE(value.assign(first));
+    CHECK(value.assign(second));
+    CHECK(value->owner_equal(second));
+    CHECK(value.assign(tracking_ptr<int>{}));
+    CHECK(value->owner_equal(tracking_ptr<int>{}));
+    CHECK_FALSE(value.assign(tracking_ptr<int>{}));
+    CHECK(changes == 2);
+}
+
+TEST_CASE("Bindings created during lifetime notification are already invalid")
+{
+    bool notified = false;
+    int evaluations = 0;
+    property<int> result{7};
+    auto observe = [&](auto& owner) {
+        owner.before_destroyed().connect([&] {
+            auto late = make_binding(
+                [&](int n) {
+                    ++evaluations;
+                    return n;
+                },
+                owner);
+            late->set_before_invalid_callback([&] { notified = true; });
+            CHECK(notified);
+            if (notified)
+            {
+                CHECK_THROWS_AS(late->get(), std::logic_error);
+                CHECK_FALSE(result.assign(std::move(late)));
+            }
+        });
+    };
+    SECTION("inline")
+    {
+        trackable<int> owner{3};
+        observe(owner);
+    }
+    SECTION("heap")
+    {
+        auto owner = make_ptr<int>(3);
+        observe(owner);
+    }
+    CHECK(notified);
+    CHECK_FALSE(result.has_provider());
+    CHECK(result == 7);
+    CHECK(evaluations == 0);
+}
+
+TEST_CASE("Invalidation prevents reentrant evaluation of later bindings")
+{
+    auto owner = make_ptr<int>(3);
+    property<int> input{2};
+    int evaluations = 0;
+    bool invalid = false;
+    auto first = make_binding([](int v) { return v; }, owner);
+    property<int> result = make_binding(
+        [&](int n, int scale) {
+            ++evaluations;
+            return n * scale;
+        },
+        owner, input);
+    auto saved = make_binding([](int v) { return v; }, owner);
+    first->set_before_invalid_callback([&] {
+        saved->set_before_invalid_callback([&] { invalid = true; });
+        CHECK(invalid);
+        if (invalid)
+        {
+            CHECK_THROWS_AS(saved->get(), std::logic_error);
+            input = 4;
+        }
+    });
+    owner.reset();
+    CHECK(input == 4);
+    CHECK(result == 6);
+    CHECK_FALSE(result.has_provider());
+    CHECK(evaluations == 1);
+}
+
+TEST_CASE("Empty pointer dependencies cannot install a provider")
+{
+    property<int> result{7};
+    property<int> input{2};
+    auto check = [&](auto& dependency) {
+        auto saved =
+            make_binding([](int a, int b) { return a + b; }, dependency, input);
+        CHECK_THROWS_AS(saved->get(), std::logic_error);
+        CHECK_FALSE(result.assign(std::move(saved)));
+        CHECK_FALSE(result.has_provider());
+        CHECK(result == 7);
+    };
+    ptr<int> empty;
+    check(empty);
+    tracking_ptr<int> expired;
+    check(expired);
+    {
+        trackable<int> owner{9};
+        expired = owner;
+    }
+    check(std::as_const(expired));
+    input = 5;
+    CHECK(result == 7);
+}

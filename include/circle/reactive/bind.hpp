@@ -58,10 +58,7 @@ struct deref_impl<::circle::property_ref<T>>
     operator const value_type&() { return *ptr_; }
 };
 
-template <typename P>
-    requires(std::same_as<P, ptr<typename P::value_type>> ||
-             std::same_as<P, trackable<typename P::value_type>> ||
-             std::same_as<P, tracking_ptr<typename P::value_type>>)
+template <has_tracking_lifetime P>
 struct deref_impl<P>
 {
     using value_type = typename P::value_type;
@@ -87,7 +84,8 @@ public:
     callable_binding(Args&... props, F f)
         : arguments_{detail::deref<Args>{props}...},
           function_{std::move(f)},
-          observer_{std::true_type{}, props...}
+          observer_{std::true_type{}, ready(), [this] { return ready(); },
+                    props...}
     {
         observer_.set_destroyed_callback([this] {
             valid_ = false;
@@ -115,14 +113,14 @@ public:
     }
     void set_before_invalid_callback(std::function<void()> clb) override
     {
-        if (!valid_ && clb)
+        if (clb && !ready())
             clb();
         else
             before_invalid_ = std::move(clb);
     }
     T get() override
     {
-        if (!valid_)
+        if (!ready())
             throw std::logic_error("binding dependency has expired");
         return std::apply(
             [this](auto&... args) {
@@ -134,10 +132,31 @@ public:
     }
 
 private:
+    // Handles expire together, but a preceding invalidation callback may
+    // change another input before this binding gets its own notification.
+    bool ready() const noexcept
+    {
+        if (!valid_)
+            return false;
+        if constexpr ((has_tracking_lifetime<Args> || ...))
+            return std::apply(
+                [](const auto&... args) { return (alive<Args>(args) && ...); },
+                arguments_);
+        return true;
+    }
+
+    template <typename Arg>
+    static bool alive(const detail::deref<Arg>& arg) noexcept
+    {
+        if constexpr (has_tracking_lifetime<Arg>)
+            return bool(arg.ptr_);
+        return true;
+    }
+
     std::tuple<detail::deref<Args>...> arguments_;
     [[no_unique_address]] F function_;
-    observer<sizeof...(Args)> observer_;
     bool valid_{true};
+    observer<sizeof...(Args)> observer_;
     std::function<void()> before_invalid_;
 };
 

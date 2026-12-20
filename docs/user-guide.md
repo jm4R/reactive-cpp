@@ -443,6 +443,11 @@ Use `a.owner_equal(b)` to compare lifetimes even after expiration. Ordinary
 equality still compares addresses, so all expired handles compare equal to
 null. Two default-constructed handles share the empty identity.
 
+A `property<tracking_ptr<T>>` compares both the address and the lifetime
+on assignment. Expiration alone emits no property notification. Explicitly
+clearing an expired handle publishes one change, so dependent bindings can
+observe the loss of the object. Clearing it again does nothing.
+
 If `T` inherits from `enable_tracking_from_this`, the wrapper reuses its
 signal. Inheriting from that base alone does not provide early notification.
 Use `make_ptr<T>()` or `trackable<T>` and avoid creating new observers from
@@ -466,6 +471,14 @@ A binding returned by `make_binding` can wait for installation. If a
 dependency dies first, assigning the expired binding leaves the destination
 without a provider and preserves its last value. Calling `get()` directly on
 an expired binding throws `std::logic_error`.
+
+Passing an empty or expired pointer directly to `make_binding` produces
+an already expired binding without subscribing to any inputs. This also
+applies to an owner passed during its own `before_destroyed()` callback.
+During teardown, changes to other inputs cannot trigger evaluation once a
+tracked dependency has expired, even while bindings are still detaching.
+A property containing a nullable handle remains a valid input. Its binding
+can inspect the handle and choose a fallback value.
 
 ## Transactions
 
