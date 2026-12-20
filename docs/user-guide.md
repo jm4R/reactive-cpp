@@ -431,10 +431,17 @@ assert(!scaled.has_provider());
 ```
 
 The wrapper emits `before_destroyed()` while the complete object is still
-alive. Callbacks run in sequence. By the time the most-derived destructor
-starts, existing tracking pointers (including pointers to base classes) are
-null and bindings have detached. A tracking pointer created during that
-notification is empty.
+alive. Before the first public callback, all tracking pointers are empty
+and bindings that depend on the object have detached. A callback can read
+the object through its owner. Creating another tracking pointer from that
+owner during notification returns an empty handle.
+
+The first tracking pointer allocates a shared state for the lifetime.
+Copies share that state without subscribing to the signal or extending
+the object's lifetime. Each handle keeps its own adjusted subobject address.
+Use `a.owner_equal(b)` to compare lifetimes even after expiration. Ordinary
+equality still compares addresses, so all expired handles compare equal to
+null. Two default-constructed handles share the empty identity.
 
 If `T` inherits from `enable_tracking_from_this`, the wrapper reuses its
 signal. Inheriting from that base alone does not provide early notification.

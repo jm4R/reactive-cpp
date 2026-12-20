@@ -9,14 +9,21 @@ namespace circle {
 template <typename T>
 class tracking_ptr;
 
+template <typename T>
+class ptr;
+template <typename T>
+class trackable;
+
 namespace detail {
 
 template <typename T, typename F, typename... Args>
 class callable_binding;
 
 template <typename T>
-concept is_tracking_pointer =
-    std::is_same_v<std::remove_cv_t<T>, tracking_ptr<typename T::value_type>>;
+concept has_tracking_lifetime =
+    std::is_same_v<std::remove_cv_t<T>, tracking_ptr<typename T::value_type>> ||
+    std::is_same_v<std::remove_cv_t<T>, ptr<typename T::value_type>> ||
+    std::is_same_v<std::remove_cv_t<T>, trackable<typename T::value_type>>;
 
 template <typename T>
 concept has_value_changing_signals = requires(T val) {
@@ -96,7 +103,7 @@ private:
     template <bool Binding, typename T>
     connection connect_destroyed(T& p)
     {
-        if constexpr (Binding && detail::is_tracking_pointer<T>)
+        if constexpr (Binding && detail::has_tracking_lifetime<T>)
             return p.before_destroyed().connect_invalidation(
                 [this] { on_destroyed(); });
         else

@@ -165,18 +165,14 @@ public:
             {
                 increment_guard conn_depth_guard{c.invoke_depth};
                 c.slot(/*do_not_forward*/ largs...);
+                if constexpr (InvalidationOnly)
+                    c.lazy_disconnect = true;
                 if (c.lazy_disconnect && c.invoke_depth == 1)
                     c.slot = {};
             }
         }
         if (iterations_depth_ == 1)
             post_invoke();
-    }
-
-    void lifetime_ended() noexcept
-    {
-        if (!blocked_)
-            needs_invalidation_ = false;
     }
 
     void invalidate_remaining() noexcept

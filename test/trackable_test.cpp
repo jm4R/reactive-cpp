@@ -281,3 +281,84 @@ TEST_CASE("a binding can wait for installation while a dependency changes")
     source = 7;
     CHECK(destination == 8);
 }
+
+TEST_CASE("all handles expire and bindings detach before public callbacks")
+{
+    property<int> input{2};
+    property<int> direct, indirect;
+    tracking_ptr<int> first, copy, late;
+    int calls{};
+    auto exercise = [&](auto& owner) {
+        owner.before_destroyed().connect([&] {
+            ++calls;
+            CHECK_FALSE(first);
+            CHECK_FALSE(copy);
+            late = owner;
+            CHECK_FALSE(late);
+            CHECK_FALSE(direct.has_provider());
+            CHECK_FALSE(indirect.has_provider());
+            input = 5;
+        });
+        first = owner;
+        copy = first;
+        auto product = [](int a, int b) { return a * b; };
+        direct = make_binding(product, owner, input);
+        indirect = make_binding(product, first, input);
+    };
+    SECTION("inline")
+    {
+        trackable<int> owner{3};
+        exercise(owner);
+    }
+    SECTION("heap")
+    {
+        auto owner = make_ptr<int>(3);
+        exercise(owner);
+    }
+    CHECK(calls == 1);
+    CHECK(direct == 6);
+    CHECK(indirect == 6);
+}
+
+TEST_CASE("shared tracking preserves adjusted base addresses")
+{
+    struct left
+    {
+        int x = 1;
+    };
+    struct right
+    {
+        int y = 2;
+    };
+    struct both : left, right
+    {
+    };
+    tracking_ptr<right> base;
+    tracking_ptr<both> derived;
+    {
+        trackable<both> owner;
+        derived = owner;
+        base = derived;
+        CHECK(base.get() == static_cast<right*>(owner.get()));
+        CHECK(static_pointer_cast<both>(base) == derived);
+        tracking_ptr<const right> moved{std::move(derived)};
+        CHECK_FALSE(derived);
+        CHECK(moved == base);
+    }
+    CHECK(base == nullptr);
+    CHECK_FALSE(static_pointer_cast<both>(base));
+}
+
+TEST_CASE("expired handles retain their lifetime identity across address reuse")
+{
+    std::optional<trackable<int>> slot{std::in_place, 1};
+    tracking_ptr first{*slot};
+    auto copy = first;
+    slot.emplace(2);
+    tracking_ptr second{*slot};
+    slot.reset();
+    CHECK(first == second);
+    CHECK(first.owner_equal(copy));
+    CHECK_FALSE(first.owner_equal(second));
+    CHECK_FALSE(first.owner_equal(tracking_ptr<int>{}));
+}

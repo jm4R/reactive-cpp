@@ -11,29 +11,56 @@ namespace circle {
 
 namespace detail {
 
+struct tracking_state
+{
+    signal<>* source;
+};
+
 class lifetime_signal final : public signal<>
 {
 public:
     lifetime_signal() = default;
-    lifetime_signal(lifetime_signal&&) = default;
-    lifetime_signal& operator=(lifetime_signal&&) = default;
+    // A lifetime belongs to an address, even when T's value moves.
+    lifetime_signal(lifetime_signal&&) noexcept {}
+    lifetime_signal& operator=(lifetime_signal&&) noexcept { return *this; }
+
+    std::shared_ptr<tracking_state> observe()
+    {
+        if (ended_)
+            return {};
+        if (!state_)
+            state_ = std::make_shared<tracking_state>(this);
+        return state_;
+    }
 
     void notify()
     {
+        // Public callbacks may synchronously change another binding input.
+        invalidate_remaining();
         emit();
-        if (connections_)
-            connections_->lifetime_ended();
     }
 
     ~lifetime_signal() { invalidate_remaining(); }
 
     void invalidate_remaining() noexcept
     {
+        expire();
         // A failed constructor has no owner to call notify(). Public callbacks
         // require a complete object, so only invalidate handles and bindings.
         if (connections_)
             connections_->invalidate_remaining();
     }
+
+private:
+    void expire() noexcept
+    {
+        ended_ = true;
+        if (state_)
+            state_->source = nullptr;
+    }
+
+    std::shared_ptr<tracking_state> state_;
+    bool ended_{};
 };
 
 class tracking_from_this_tag
@@ -262,9 +289,8 @@ public:
 template <typename T>
 class tracking_ptr
 {
-    mutable T* ptr_{};
-    mutable signal<>* before_destroyed_{};
-    scoped_connection destroyed_connection_;
+    T* ptr_{};
+    std::shared_ptr<detail::tracking_state> state_;
 
     template <typename T2>
     friend class tracking_ptr;
@@ -273,22 +299,12 @@ public:
     using value_type = T;
 
     tracking_ptr() = default;
-    ~tracking_ptr() = default;
-
-    tracking_ptr(std::nullptr_t) {}
-
-    tracking_ptr(const ptr<T>& src) noexcept
-        : ptr_{src.get()},
-          before_destroyed_{src ? src.data_.before_destroyed_ : nullptr},
-          destroyed_connection_{connect_destroyed()}
-    {
-    }
+    tracking_ptr(std::nullptr_t) noexcept {}
 
     template <typename Y>
-    tracking_ptr(const ptr<Y>& src) noexcept
-        : ptr_{src.get()},
-          before_destroyed_{src ? src.data_.before_destroyed_ : nullptr},
-          destroyed_connection_{connect_destroyed()}
+        requires std::is_convertible_v<Y*, T*>
+    tracking_ptr(const ptr<Y>& src)
+        : tracking_ptr{src.get(), src ? src.data_.before_destroyed_ : nullptr}
     {
     }
 
@@ -302,88 +318,18 @@ public:
     template <typename Y>
     tracking_ptr(const trackable<Y>&&) = delete;
 
-    tracking_ptr(const tracking_ptr& other)
-        : ptr_{other.ptr_},
-          before_destroyed_{other.before_destroyed_},
-          destroyed_connection_{connect_destroyed()}
+    template <typename Y>
+        requires std::is_convertible_v<Y*, T*>
+    tracking_ptr(const tracking_ptr<Y>& other) noexcept
+        : ptr_{other.get()}, state_{other.state_}
     {
-    }
-    tracking_ptr& operator=(const tracking_ptr& other)
-    {
-        if (ptr_ != other.ptr_)
-        {
-            ptr_ = other.ptr_;
-            before_destroyed_ = other.before_destroyed_;
-            destroyed_connection_ = connect_destroyed();
-        }
-        return *this;
     }
 
     template <typename Y>
-    tracking_ptr(const tracking_ptr<Y>& other)
-        : ptr_{other.ptr_},
-          before_destroyed_{other.before_destroyed_},
-          destroyed_connection_{connect_destroyed()}
+        requires std::is_convertible_v<Y*, T*>
+    tracking_ptr(tracking_ptr<Y>&& other) noexcept
+        : ptr_{other.get()}, state_{std::move(other.state_)}
     {
-    }
-    template <typename Y>
-    tracking_ptr& operator=(const tracking_ptr<Y>& other)
-    {
-        if (ptr_ != other.ptr_)
-        {
-            ptr_ = other.ptr_;
-            before_destroyed_ = other.before_destroyed_;
-            destroyed_connection_ = connect_destroyed();
-        }
-        return *this;
-    }
-
-    tracking_ptr(tracking_ptr&& other) noexcept
-        : ptr_{other.ptr_},
-          before_destroyed_{other.before_destroyed_},
-          destroyed_connection_{connect_destroyed()}
-    {
-        other.ptr_ = nullptr;
-        other.before_destroyed_ = nullptr;
-        other.destroyed_connection_.disconnect();
-    }
-    tracking_ptr& operator=(tracking_ptr&& other) noexcept
-    {
-        if (ptr_ != other.ptr_)
-        {
-            ptr_ = other.ptr_;
-            before_destroyed_ = other.before_destroyed_;
-            destroyed_connection_ = connect_destroyed();
-            other.ptr_ = nullptr;
-            other.before_destroyed_ = nullptr;
-            other.destroyed_connection_.disconnect();
-        }
-        return *this;
-    }
-
-    template <typename Y>
-    tracking_ptr(tracking_ptr<Y>&& other) noexcept // 10b
-        : ptr_{other.ptr_},
-          before_destroyed_{other.before_destroyed_},
-          destroyed_connection_{connect_destroyed()}
-    {
-        other.ptr_ = nullptr;
-        other.before_destroyed_ = nullptr;
-        other.destroyed_connection_.disconnect();
-    }
-    template <typename Y>
-    tracking_ptr& operator=(tracking_ptr<Y>&& other) noexcept
-    {
-        if (ptr_ != other.ptr_)
-        {
-            ptr_ = other.ptr_;
-            before_destroyed_ = other.before_destroyed_;
-            destroyed_connection_ = connect_destroyed();
-            other.ptr_ = nullptr;
-            other.before_destroyed_ = nullptr;
-            other.destroyed_connection_.disconnect();
-        }
-        return *this;
     }
 
 private:
@@ -393,79 +339,66 @@ private:
     template <typename T2>
     friend class enable_tracking_from_this;
 
-    explicit tracking_ptr(T* ptr, signal<>* before_destroyed)
-        : ptr_{ptr},
-          before_destroyed_{before_destroyed},
-          destroyed_connection_{connect_destroyed()}
+    explicit tracking_ptr(T* ptr, detail::lifetime_signal* lifetime)
+        : ptr_{ptr}, state_{lifetime ? lifetime->observe() : nullptr}
     {
     }
 
 public:
     signal<>& before_destroyed()
     {
-        assert(before_destroyed_);
-        return *before_destroyed_;
+        assert(get());
+        return *state_->source;
     }
 
     const signal<>& before_destroyed() const
     {
-        assert(before_destroyed_);
-        return *before_destroyed_;
+        assert(get());
+        return *state_->source;
     }
 
-    explicit operator bool() const noexcept { return !!ptr_; }
-    bool operator==(T* ptr) const noexcept { return ptr == ptr_; }
-    bool operator!=(T* ptr) const noexcept { return ptr != ptr_; }
-    bool operator==(std::nullptr_t) const noexcept { return !ptr_; }
-    bool operator!=(std::nullptr_t) const noexcept { return !!ptr_; }
+    template <typename U>
+    bool owner_equal(const tracking_ptr<U>& other) const noexcept
+    {
+        return state_ == other.state_;
+    }
+
+    explicit operator bool() const noexcept { return get() != nullptr; }
+    bool operator==(T* ptr) const noexcept { return ptr == get(); }
+    bool operator==(std::nullptr_t) const noexcept { return !get(); }
 
     template <typename T2>
     bool operator==(const ptr<T2>& other) const noexcept
     {
-        return ptr_ == other.get();
+        return get() == other.get();
     }
 
     template <typename T2>
     bool operator==(const tracking_ptr<T2>& other) const noexcept
     {
-        return ptr_ == other.ptr_;
+        return get() == other.get();
     }
 
     T* operator->() const noexcept
     {
-        assert(ptr_);
+        assert(get());
         return get();
     }
 
     T& operator*() const noexcept
     {
-        assert(ptr_);
+        assert(get());
         return *get();
     }
 
-    T* get() const noexcept { return ptr_; }
-
-private:
-    connection connect_destroyed() noexcept
+    T* get() const noexcept
     {
-        if (!ptr_)
-            return {};
-        // A subscription added during emission would miss invalidation.
-        if (before_destroyed_->pending_emission())
-        {
-            on_destroyed();
-            return {};
-        }
-        return before_destroyed_->connect_invalidation(
-            [this]() noexcept { on_destroyed(); });
-    }
-
-    void on_destroyed() const noexcept
-    {
-        ptr_ = nullptr;
-        before_destroyed_ = nullptr;
+        return state_ && state_->source ? ptr_ : nullptr;
     }
 };
+
+template <typename T>
+tracking_ptr(const ptr<T>&) -> tracking_ptr<T>;
 
 template <typename T>
 tracking_ptr(const trackable<T>&) -> tracking_ptr<T>;
@@ -473,7 +406,10 @@ tracking_ptr(const trackable<T>&) -> tracking_ptr<T>;
 template <class T, class U>
 tracking_ptr<T> static_pointer_cast(const tracking_ptr<U>& r) noexcept
 {
-    return tracking_ptr<T>{static_cast<T*>(r.ptr_), r.before_destroyed_};
+    tracking_ptr<T> result;
+    result.ptr_ = static_cast<T*>(r.get());
+    result.state_ = r.state_;
+    return result;
 }
 
 template <typename T>
