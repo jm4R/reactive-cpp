@@ -100,8 +100,9 @@ class connections_container final : public connections_container_base
     const connection_data* find_impl(id connection_id) const noexcept
     {
         auto find_in = [&](const std::vector<connection_data>& v) {
-            auto it = std::lower_bound(v.begin(), v.end(), connection_id,
-                                       [](auto l, auto v) { return l.id < v; });
+            auto it = std::lower_bound(
+                v.begin(), v.end(), connection_id,
+                [](const auto& entry, auto id) { return entry.id < id; });
             return (it != v.end() && it->id == connection_id)
                        ? &(*it)
                        : static_cast<connection_data*>(nullptr);
@@ -224,7 +225,7 @@ public:
         {
             const auto it = std::lower_bound(
                 connections_.begin(), connections_.end(), connection_id,
-                [](auto l, auto v) { return l.id < v; });
+                [](const auto& entry, auto id) { return entry.id < id; });
 
             if ((it != connections_.end() && it->id == connection_id))
                 connections_.erase(it);

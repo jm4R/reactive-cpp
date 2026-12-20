@@ -918,3 +918,24 @@ TEST_CASE("bad usage")
         connection_blocker blocker{c};
     }
 }
+
+TEST_CASE("Looking up and disconnecting a slot does not copy callbacks")
+{
+    struct callback
+    {
+        int& copies;
+        explicit callback(int& count) : copies{count} {}
+        callback(const callback& other) : copies{other.copies} { ++copies; }
+        void operator()() const {}
+    };
+
+    int copies = 0;
+    signal<> changed;
+    auto first = changed.connect(callback{copies});
+    auto second = changed.connect(callback{copies});
+    copies = 0;
+    REQUIRE(first.active());
+    CHECK(copies == 0);
+    second.disconnect();
+    CHECK(copies == 0);
+}
