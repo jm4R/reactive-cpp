@@ -177,13 +177,7 @@ public:
         return *this;
     }
 
-    signal<>& before_destroyed()
-    {
-        assert(data_);
-        return *data_.before_destroyed_;
-    }
-
-    const signal<>& before_destroyed() const
+    const signal<>& before_destroyed() const noexcept
     {
         assert(data_);
         return *data_.before_destroyed_;
@@ -345,13 +339,7 @@ private:
     }
 
 public:
-    signal<>& before_destroyed()
-    {
-        assert(get());
-        return *state_->source;
-    }
-
-    const signal<>& before_destroyed() const
+    const signal<>& before_destroyed() const noexcept
     {
         assert(get());
         return *state_->source;

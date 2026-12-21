@@ -475,3 +475,22 @@ TEST_CASE("Empty pointer dependencies cannot install a provider")
     input = 5;
     CHECK(result == 7);
 }
+
+namespace {
+template <typename Handle>
+concept observable_lifetime = requires(Handle& handle) {
+    { handle.before_destroyed() } noexcept -> std::same_as<const signal<>&>;
+    handle.before_destroyed().connect([] {});
+    handle.before_destroyed() += [] {};
+    handle.before_destroyed().pending_emission();
+} && !requires(Handle& handle) {
+    handle.before_destroyed().emit();
+} && !requires(Handle& handle) { handle.before_destroyed()(); };
+
+static_assert(observable_lifetime<ptr<int>>);
+static_assert(observable_lifetime<const ptr<int>>);
+static_assert(observable_lifetime<tracking_ptr<int>>);
+static_assert(observable_lifetime<const tracking_ptr<int>>);
+static_assert(observable_lifetime<trackable<int>>);
+static_assert(observable_lifetime<const trackable<int>>);
+} // namespace

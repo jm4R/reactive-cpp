@@ -430,6 +430,25 @@ assert(!config);
 assert(!scaled.has_provider());
 ```
 
+`ptr<T>`, `trackable<T>` and `tracking_ptr<T>` expose the same lifetime
+signal through `const signal<>& before_destroyed() const noexcept`. Call
+this accessor only on a live handle. Subscribe with `connect()` or `+=`
+and keep the returned connection if you need to disconnect your own slot.
+The const reference prevents callers from emitting the signal manually.
+
+```cpp
+auto owner = make_ptr<int>(42);
+bool notified = false;
+auto connection = owner.before_destroyed().connect([&] { notified = true; });
+owner.reset();
+assert(notified);
+```
+
+Do not call `disconnect_all()` or use `signal_blocker` on this signal.
+Both operations compile through a const reference. Disconnecting all slots
+can prevent binding cleanup, and blocking the signal can suppress other
+observers' lifetime notifications.
+
 The wrapper emits `before_destroyed()` while the complete object is still
 alive. Before the first public callback, all tracking pointers are empty
 and bindings that depend on the object have detached. A callback can read
@@ -451,8 +470,7 @@ observe the loss of the object. Clearing it again does nothing.
 If `T` inherits from `enable_tracking_from_this`, the wrapper reuses its
 signal. Inheriting from that base alone does not provide early notification.
 Use `make_ptr<T>()` or `trackable<T>` and avoid creating new observers from
-inside destructors. Do not block or disconnect all slots on the lifetime
-signal, as this would prevent invalidation.
+inside destructors.
 
 If construction throws after `tracking_from_this()` has escaped, both
 `make_ptr` and `trackable` clear the handles and detach their bindings as
