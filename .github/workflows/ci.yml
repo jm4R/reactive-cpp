@@ -40,11 +40,18 @@ jobs:
 
   coverage:
     runs-on: ubuntu-24.04
+    # Pages replaces the entire site. Build both reports on pushes so an
+    # inactive branch never depends on the retention of a previous artifact.
+    strategy:
+      matrix:
+        report: ${{ fromJSON(github.event_name == 'push' && '["master","develop"]' || '["current"]') }}
     env:
       # The default gcov belongs to a newer GCC and cannot read g++-10 data.
       GCOV: gcov-10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ (matrix.report == 'current' || matrix.report == github.ref_name) && github.sha || matrix.report }}
       - name: Install compiler and gcovr
         run: |
           sudo apt-get update && sudo apt-get install -y ninja-build g++-10
@@ -58,6 +65,7 @@ jobs:
       - name: Generate report
         run: |
           mkdir coverage
+          git rev-parse HEAD > coverage/revision.txt
           gcovr --root . --filter include/ --html-details coverage/index.html \
             --json-summary coverage/summary.json build/ci-coverage
       - name: Generate badge
@@ -72,32 +80,71 @@ jobs:
           json.dump(badge, open("coverage/badge.json", "w"))
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: coverage
+          name: ${{ matrix.report == 'current' && 'coverage' || format('coverage-{0}', matrix.report) }}
           path: coverage/
 
-  # Separate from coverage so that only this job, which runs no project code,
-  # holds a token that can write to the repository.
-  publish-coverage:
+  package-coverage:
     needs: coverage
     if: github.event_name == 'push'
     runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    # master and develop push to the same gh-pages branch.
-    concurrency:
-      group: gh-pages
-      cancel-in-progress: false
+    outputs:
+      master: ${{ steps.revisions.outputs.master }}
+      develop: ${{ steps.revisions.outputs.develop }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: coverage
-          path: coverage
-      # Each branch owns a subdirectory, so publishing one keeps the other.
-      - uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453 # v4.1.0
+          name: coverage-master
+          path: site/coverage/master
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: coverage
-          destination_dir: coverage/${{ github.ref_name }}
+          name: coverage-develop
+          path: site/coverage/develop
+      - name: Check both reports and badges
+        id: revisions
+        run: |
+          for branch in master develop; do
+            dir="site/coverage/$branch"
+            test -s "$dir/index.html"
+            test -s "$dir/badge.json"
+            grep -Eq '^[0-9a-f]{40}$' "$dir/revision.txt"
+            echo "$branch=$(cat "$dir/revision.txt")" >> "$GITHUB_OUTPUT"
+          done
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: site
+
+  publish-coverage:
+    needs: package-coverage
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: github-pages
+      cancel-in-progress: false
+    steps:
+      # A slower run from the other branch must not roll either report back.
+      - name: Check that both reports still match the branch heads
+        id: heads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MASTER: ${{ needs.package-coverage.outputs.master }}
+          DEVELOP: ${{ needs.package-coverage.outputs.develop }}
+        run: |
+          master=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/master" --jq .object.sha)
+          develop=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/develop" --jq .object.sha)
+          if [[ "$master" == "$MASTER" && "$develop" == "$DEVELOP" ]]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Skipping outdated coverage reports."
+          fi
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        id: deployment
+        if: steps.heads.outputs.current == 'true'
 
   wasm:
     runs-on: ubuntu-24.04
