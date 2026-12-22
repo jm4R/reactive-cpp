@@ -29,7 +29,7 @@ public:
         if (ended_)
             return {};
         if (!state_)
-            state_ = std::make_shared<tracking_state>(this);
+            state_ = std::make_shared<tracking_state>(tracking_state{this});
         return state_;
     }
 
