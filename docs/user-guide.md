@@ -455,6 +455,19 @@ and bindings that depend on the object have detached. A callback can read
 the object through its owner. Creating another tracking pointer from that
 owner during notification returns an empty handle.
 
+During notification, repeated `reset()` and assignment of `nullptr` to
+the same `ptr` have no effect. Moving from it, replacing its value or
+destroying the handle itself calls `std::terminate()` in every build.
+This includes indirect moves such as vector reallocation. Defer those
+operations until the notification returns.
+
+An explicit `reset()` empties the owner before the object's destructor
+runs. Move assignment takes the incoming value out of the source before
+notifying the old destination, then installs it before destroying the old
+object. A destructor can therefore assign to a surviving owner without
+losing that assignment. Leaving a new value in a handle that is itself
+being destroyed calls `std::terminate()`.
+
 The first tracking pointer allocates a shared state for the lifetime.
 Copies share that state without subscribing to the signal or extending
 the object's lifetime. Each handle keeps its own adjusted subobject address.
@@ -484,6 +497,12 @@ the protected `invalidate_tracking()` at the start of that base destructor.
 This invalidates existing handles and bindings without notifying public
 slots. It is a fallback for incomplete construction. During normal destruction
 the owner has already delivered the lifetime notification.
+
+Call `invalidate_tracking()` only during destruction. Calling it on a live
+object permanently marks its lifetime as ended. If a `ptr<T>` owns that
+object, `reset()` and assignment of `nullptr` silently leave the owner
+unchanged. Moving from the owner, replacing its value or destroying the
+owner calls `std::terminate()`.
 
 A binding returned by `make_binding` can wait for installation. If a
 dependency dies first, assigning the expired binding leaves the destination

@@ -2,6 +2,7 @@
 
 #include <circle/reactive/signal.hpp>
 
+#include <exception>
 #include <initializer_list>
 #include <memory>
 #include <type_traits>
@@ -32,6 +33,8 @@ public:
             state_ = std::make_shared<tracking_state>(tracking_state{this});
         return state_;
     }
+
+    bool ended() const noexcept { return ended_; }
 
     void notify()
     {
@@ -132,48 +135,77 @@ class ptr final
 
     detail::ptr_data<T> data_;
 
+    bool dying() const noexcept
+    {
+        return data_ && data_.before_destroyed_->ended();
+    }
+
+    void check_transfer() const noexcept
+    {
+        if (dying())
+            std::terminate();
+    }
+
+    template <typename U>
+    static detail::ptr_data<T> take(ptr<U>& other) noexcept
+    {
+        other.check_transfer();
+        return {std::move(other.data_.data_),
+                std::exchange(other.data_.before_destroyed_, nullptr)};
+    }
+
+    void replace(detail::ptr_data<T> next) noexcept
+    {
+        if (data_)
+            data_.before_destroyed_->notify();
+        // Keep the old owner visible during notification, then commit the
+        // replacement before ~T() can assign to this owner again.
+        auto previous = std::exchange(data_, std::move(next));
+    }
+
 public:
     using value_type = T;
 
     ptr() = default;
     ptr(detail::ptr_data<T> ptr) : data_{std::move(ptr)} {}
 
-    ~ptr() { reset(); }
+    ~ptr()
+    {
+        check_transfer();
+        if (data_)
+        {
+            replace({});
+            if (data_) // ~T() repopulated a handle that is itself going away.
+                std::terminate();
+        }
+    }
 
     ptr(const ptr& other) = delete;
     ptr& operator=(const ptr& other) = delete;
 
-    ptr(ptr&& other) noexcept = default;
+    ptr(ptr&& other) noexcept : data_{take(other)} {}
     ptr& operator=(ptr&& other) noexcept
     {
         if (this != &other)
         {
-            reset();
-            data_ = std::move(other.data_);
+            check_transfer();
+            replace(take(other));
         }
         return *this;
     }
 
-    template <typename Derived,
-              std::enable_if_t<std::is_base_of_v<T, Derived>, int> = 0>
-    ptr(ptr<Derived>&& other) noexcept
-        : data_{std::move(other.data_.data_), other.data_.before_destroyed_}
+    template <typename Derived>
+        requires std::is_base_of_v<T, Derived>
+    ptr(ptr<Derived>&& other) noexcept : data_{take(other)}
     {
     }
 
-    template <typename Derived,
-              std::enable_if_t<std::is_base_of_v<T, Derived>, int> = 0>
+    template <typename Derived>
+        requires std::is_base_of_v<T, Derived>
     ptr& operator=(ptr<Derived>&& other) noexcept
     {
-        if (this != reinterpret_cast<ptr*>(&other))
-        {
-            reset();
-            if (other.data_)
-            {
-                data_ = std::move(other.data_);
-                other.data_.data_.reset();
-            }
-        }
+        check_transfer();
+        replace(take(other));
         return *this;
     }
 
@@ -185,13 +217,9 @@ public:
 
     void reset() noexcept
     {
-        if (data_ && !data_.before_destroyed_->pending_emission())
-        {
-            data_.before_destroyed_->notify();
-            data_.data_.reset();
-            data_.before_destroyed_ = nullptr;
-        }
-    };
+        if (data_ && !dying())
+            replace({});
+    }
 
     void operator=(std::nullptr_t) noexcept { reset(); }
 

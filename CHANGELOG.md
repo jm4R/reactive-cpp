@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Moving, replacing or destroying a notifying `ptr<T>` now calls
+  `std::terminate()`, including during container relocation. A nested
+  `reset()` or assignment of `nullptr` still has no effect.
+- Fixed move assignment from `ptr<Derived>` to `ptr<Base>`. Move assignment
+  now empties the source before notifying the destination and installs
+  the new value before destroying the previous object. Explicit `reset()`
+  clears the owner before running the object's destructor.
 - Added `trackable<T>` for local variables and data members.
   It stores the object inline at a stable address. Like `make_ptr<T>()`, it
   notifies observers before the most-derived destructor starts.
